@@ -3,6 +3,7 @@ package com.precision.loopclicker;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import java.io.*;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -39,32 +40,44 @@ public final class AutoClickService {
     public void setTarget(int x,int y){targetX=Math.max(0,Math.min(539,x));targetY=Math.max(0,Math.min(959,y));}
 
     private synchronized void start(){
-        if(stopping||ready||process!=null)return;
+        if(stopping||ready||process!=null){Log.i("PrecisionAutoClick","Engine start skipped: stopping="+stopping+" ready="+ready+" process="+(process!=null));return;}
         Thread t=new Thread(()->{
             try{
                 File bin=new File(context.getFilesDir(),"touch_engine");
                 try(InputStream in=context.getAssets().open("touch_engine");OutputStream out=new FileOutputStream(bin)){
-                    byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
+                    byte[] data=new byte[8192];int n;while((n=in.read(data))!=-1)out.write(data,0,n);
                 }
+                if(!bin.isFile()||bin.length()==0)throw new IOException("Native asset missing or empty");
                 String path=bin.getAbsolutePath();
-                String command="cp '"+path+"' /data/local/tmp/precision_loop_touch && chmod 700 /data/local/tmp/precision_loop_touch && exec /data/local/tmp/precision_loop_touch";
+                String destination="/data/local/tmp/precision_loop_touch";
+                String command="if ! cp '"+path+"' "+destination+"; then echo ERROR copy_failed; exit 31; fi; "+
+                        "if ! chmod 700 "+destination+"; then echo ERROR chmod_failed; exit 32; fi; "+
+                        "echo ENGINE_EXECUTING; ls -lZ "+destination+"; exec "+destination;
+                Log.i("PrecisionAutoClick","Starting root engine; asset="+path+" bytes="+bin.length());
                 Process p=new ProcessBuilder("su","-c",command).redirectErrorStream(true).start();
                 process=p;
                 BufferedWriter w=new BufferedWriter(new OutputStreamWriter(p.getOutputStream()));
                 writer=w;
-                BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()));
+                BufferedReader reader=new BufferedReader(new InputStreamReader(p.getInputStream()));
                 String line;
-                while((line=r.readLine())!=null){
+                while((line=reader.readLine())!=null){
+                    Log.i("PrecisionAutoClick","Engine: "+line);
                     if("READY".equals(line)){ready=true;lastError="";continue;}
                     if(line.startsWith("ERROR ")){lastError=line.substring(6);continue;}
                     if(line.startsWith("RESULT ")){
-                        String[] v=line.split(" ");
-                        if(v.length>=3)deliver(parseInt(v[1],-1),"1".equals(v[2]),false);
+                        String[] values=line.split(" ");
+                        if(values.length>=3)deliver(parseInt(values[1],-1),"1".equals(values[2]),false);
                     }else if("DONE".equals(line))finishBatch();
                 }
-                if(!stopping)lastError="ارتباط موتور Native قطع شد";
-            }catch(Exception e){if(!stopping)lastError="راه‌اندازی موتور Root/uinput ناموفق: "+e.getMessage();}
-            finally{ready=false;process=null;writer=null;failAll();}
+                int exit=p.waitFor();
+                if(!stopping)lastError="موتور Native متوقف شد؛ exit="+exit;
+                Log.e("PrecisionAutoClick","Root engine exited: "+exit+" error="+lastError);
+            }catch(Exception e){
+                if(!stopping)lastError="راه‌اندازی موتور Root/uinput ناموفق: "+e;
+                Log.e("PrecisionAutoClick","Root engine startup failed",e);
+            }finally{
+                ready=false;process=null;writer=null;failAll();
+            }
         },"RootTouchEngine");
         t.setDaemon(true);t.start();
     }
