@@ -17,14 +17,14 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v4
       - name: Install SDK and NDK
-        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;21.4.7075529"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Compile ARMv7 root touch engine
+      - name: Compile Android 8.1-compatible ARMv7 root touch engine
         run: |
-          NDK="$ANDROID_HOME/ndk/27.2.12479018"
-          CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi26-clang"
+          NDK="$ANDROID_HOME/ndk/21.4.7075529"
+          CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi21-clang"
           mkdir -p app/src/main/assets
           "$CC" -std=c11 -O2 -Wall -Wextra native/touch_engine.c -o app/src/main/assets/touch_engine
           chmod 755 app/src/main/assets/touch_engine
