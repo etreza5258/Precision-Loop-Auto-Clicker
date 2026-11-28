@@ -1,7 +1,6 @@
 
 package com.precision.loopclicker;
 
-import android.accessibilityservice.GestureDescription;
 import android.app.*;
 import android.content.*;
 import android.content.pm.ServiceInfo;
@@ -194,6 +193,7 @@ public class FloatingService extends Service {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        AutoClickService.initialize(this);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         markerSize = dp(48);
         clockFormat.setTimeZone(TimeZone.getTimeZone("Asia/Tehran"));
@@ -323,7 +323,7 @@ public class FloatingService extends Service {
         }
 
         if (!validTouchDuration(touch)) {
-            updateStatus("مدت لمس عادی خارج از محدوده مجاز اندروید است");
+            updateStatus("مدت لمس باید بیشتر از صفر باشد");
             return;
         }
 
@@ -351,8 +351,7 @@ public class FloatingService extends Service {
                 }
 
                 if (!validTouchDuration(specialTouch)) {
-                    updateStatus(
-                            "مدت لمس اختصاصی خارج از محدوده مجاز اندروید است");
+                    updateStatus("مدت لمس اختصاصی باید بیشتر از صفر باشد");
                     return;
                 }
             } else {
@@ -510,11 +509,7 @@ public class FloatingService extends Service {
     }
 
     private boolean validTouchDuration(long touchNs) {
-        if (touchNs <= 0 || touchNs % NS_MS != 0)
-            return false;
-
-        return touchNs / NS_MS <=
-                GestureDescription.getMaxGestureDuration();
+        return touchNs > 0;
     }
 
     private long getNanos(
@@ -533,6 +528,13 @@ public class FloatingService extends Service {
 
     private void scheduleNextClick(int runId) {
         if (!clicking || runId != generation) return;
+
+        AutoClickService engine = AutoClickService.getInstance();
+        if (engine == null || !engine.isServiceReady()) {
+            nextClickRunnable = () -> scheduleNextClick(runId);
+            handler.postDelayed(nextClickRunnable, 100);
+            return;
+        }
 
         if (cycleIndex >= cycleCount) {
             scheduleRunFinish(runId);
@@ -1748,6 +1750,10 @@ public class FloatingService extends Service {
 
         if (instance == this)
             instance = null;
+
+        AutoClickService engine = AutoClickService.getInstance();
+        if (engine != null)
+            engine.shutdown();
 
         super.onDestroy();
     }

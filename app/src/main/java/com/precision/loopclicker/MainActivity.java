@@ -1,8 +1,6 @@
 package com.precision.loopclicker;
 
-import android.accessibilityservice.GestureDescription;
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -10,7 +8,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.provider.Settings.Secure;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
@@ -75,7 +72,6 @@ public class MainActivity extends Activity {
     private RadioGroup clockSourceGroup;
     private Button startButton;
     private Button stopButton;
-    private Button accessibilityButton;
     private Button overlayButton;
     private Button showFloatingButton;
     private Button shutdownButton;
@@ -421,7 +417,6 @@ public class MainActivity extends Activity {
         clockSourceGroup = findViewById(R.id.clockSourceGroup);
         startButton = findViewById(R.id.startButton);
         stopButton = findViewById(R.id.stopButton);
-        accessibilityButton = findViewById(R.id.accessibilityButton);
         overlayButton = findViewById(R.id.overlayButton);
         showFloatingButton = findViewById(R.id.showFloatingButton);
         shutdownButton = findViewById(R.id.shutdownButton);
@@ -430,8 +425,6 @@ public class MainActivity extends Activity {
     private void setupButtons() {
         startButton.setOnClickListener(v -> startClicking());
         stopButton.setOnClickListener(v -> stopClicking());
-        accessibilityButton.setOnClickListener(
-                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         overlayButton.setOnClickListener(v -> openOverlaySettings());
         showFloatingButton.setOnClickListener(v -> showFloatingPanel());
         shutdownButton.setOnClickListener(v -> shutdownApplication());
@@ -581,11 +574,6 @@ public class MainActivity extends Activity {
     }
 
     private void startClicking() {
-        if (!isAccessibilityEnabled()) {
-            showError("ابتدا دسترسی لمس را فعال کن.");
-            return;
-        }
-
         if (!Settings.canDrawOverlays(this)) {
             showError("ابتدا مجوز پنل شناور را فعال کن.");
             openOverlaySettings();
@@ -817,19 +805,6 @@ public class MainActivity extends Activity {
             startService(intent);
 
         finish();
-    }
-
-    private boolean isAccessibilityEnabled() {
-        String enabled = Secure.getString(
-                getContentResolver(), Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (enabled == null) return false;
-
-        ComponentName component =
-                new ComponentName(this, AutoClickService.class);
-        String expected = component.flattenToString();
-
-        return enabled.toLowerCase(Locale.ROOT)
-                .contains(expected.toLowerCase(Locale.ROOT));
     }
 
     private void openOverlaySettings() {
