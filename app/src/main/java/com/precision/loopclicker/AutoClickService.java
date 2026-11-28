@@ -20,6 +20,8 @@ public final class AutoClickService {
     private volatile Process process;
     private volatile BufferedWriter writer;
     private volatile boolean stopping;
+    private volatile boolean starting;
+    private volatile boolean restartAfterStop;
 
     private static final class Batch {
         final GestureCompletion[] callbacks;
@@ -40,8 +42,10 @@ public final class AutoClickService {
     public void setTarget(int x,int y){targetX=Math.max(0,Math.min(539,x));targetY=Math.max(0,Math.min(959,y));}
 
     private synchronized void start(){
-        if(stopping||ready||process!=null){Log.i("PrecisionAutoClick","Engine start skipped: stopping="+stopping+" ready="+ready+" process="+(process!=null));return;}
+        if(stopping||ready||process!=null||starting){Log.i("PrecisionAutoClick","Engine start skipped: stopping="+stopping+" ready="+ready+" process="+(process!=null)+" starting="+starting);return;}
+        starting=true;
         Thread t=new Thread(()->{
+            Process p=null;
             try{
                 File bin=new File(context.getFilesDir(),"touch_engine");
                 try(InputStream in=context.getAssets().open("touch_engine");OutputStream out=new FileOutputStream(bin)){
@@ -54,7 +58,7 @@ public final class AutoClickService {
                         "if ! chmod 700 "+destination+"; then echo ERROR chmod_failed; exit 32; fi; "+
                         "echo ENGINE_EXECUTING; ls -lZ "+destination+"; exec "+destination;
                 Log.i("PrecisionAutoClick","Starting root engine; asset="+path+" bytes="+bin.length());
-                Process p=new ProcessBuilder("su","-c",command).redirectErrorStream(true).start();
+                p=new ProcessBuilder("su","-c",command).redirectErrorStream(true).start();
                 process=p;
                 BufferedWriter w=new BufferedWriter(new OutputStreamWriter(p.getOutputStream()));
                 writer=w;
@@ -62,7 +66,7 @@ public final class AutoClickService {
                 String line;
                 while((line=reader.readLine())!=null){
                     Log.i("PrecisionAutoClick","Engine: "+line);
-                    if("READY".equals(line)){ready=true;lastError="";continue;}
+                    if("READY".equals(line)){ready=true;lastError="";if(restartAfterStop){try{w.write("QUIT\n");w.flush();p.destroy();}catch(Exception ignored){}}continue;}
                     if(line.startsWith("ERROR ")){lastError=line.substring(6);continue;}
                     if(line.startsWith("RESULT ")){
                         String[] values=line.split(" ");
@@ -76,7 +80,14 @@ public final class AutoClickService {
                 if(!stopping)lastError="راه‌اندازی موتور Root/uinput ناموفق: "+e;
                 Log.e("PrecisionAutoClick","Root engine startup failed",e);
             }finally{
-                ready=false;process=null;writer=null;failAll();
+                ready=false;failAll();
+                synchronized(AutoClickService.this){
+                    if(process==p){process=null;writer=null;}
+                    starting=false;
+                    boolean restart=restartAfterStop&&!stopping;
+                    restartAfterStop=false;
+                    if(restart)start();
+                }
             }
         },"RootTouchEngine");
         t.setDaemon(true);t.start();
@@ -140,12 +151,13 @@ public final class AutoClickService {
     public void cancelPendingScheduledClick(){
         synchronized(this){
             ready=false;
-            Process p=process;process=null;
-            try{if(writer!=null)writer.write("QUIT\n");if(writer!=null)writer.flush();}catch(Exception ignored){}
+            restartAfterStop=true;
+            Process p=process;
+            try{if(writer!=null){writer.write("QUIT\n");writer.flush();}}catch(Exception ignored){}
             try{if(p!=null)p.destroy();}catch(Exception ignored){}
-            writer=null;failAll();
+            failAll();
+            if(p==null&&!starting){restartAfterStop=false;start();}
         }
-        start();
     }
     public synchronized void shutdown(){
         stopping=true;ready=false;
