@@ -435,6 +435,9 @@ public class MainActivity extends Activity {
         overlayButton.setOnClickListener(v -> openOverlaySettings());
         showFloatingButton.setOnClickListener(v -> showFloatingPanel());
         shutdownButton.setOnClickListener(v -> shutdownApplication());
+        Button lteMonitorButton = findViewById(R.id.lteMonitorButton);
+        lteMonitorButton.setOnClickListener(v ->
+                startActivity(new Intent(this, LteMonitorActivity.class)));
 
         clockSourceGroup.setOnCheckedChangeListener((group, id) -> {
             if (id == R.id.radioInternetClock) {
