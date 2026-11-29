@@ -419,7 +419,7 @@ public class LteMonitorActivity extends Activity {
                 "آزمایش در حال انجام: %d از %d ثانیه | %d نمونه",
                 seconds, TEST_DURATION_SECONDS, sampleCount));
         liveView.setText("روش سنجش تأخیر: " + latencyMode +
-                "\nPing میانگین: " + latency +
+                "\nتأخیر میانگین: " + latency +
                 "\n" + lossLabel(latencyMode) + " فعلی: " + lossPercent() + "%" +
                 "\nRSRP: " + formatInt(avgInt(rsrpValues)) + " dBm" +
                 "\nRSRQ: " + formatInt(avgInt(rsrqValues)) + " dB" +
@@ -822,8 +822,8 @@ public class LteMonitorActivity extends Activity {
 
         String summary() {
             return "روش سنجش تأخیر: " + latencyMode +
-                    "\nمیانگین Ping: " + fmt(latencyAvg) + " ms" +
-                    "\nکمینه/بیشینه Ping: " + fmt(latencyMin) + " / " +
+                    "\nتأخیر میانگین: " + fmt(latencyAvg) + " ms" +
+                    "\nکمینه/بیشینه تأخیر: " + fmt(latencyMin) + " / " +
                     fmt(latencyMax) + " ms" +
                     "\nJitter: " + fmt(jitter) + " ms" +
                     "\n" + lossLabel(latencyMode) + ": " + fmt(loss) + "%" +
