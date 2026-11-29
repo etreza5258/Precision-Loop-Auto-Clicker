@@ -112,6 +112,7 @@ public class LteMonitorActivity extends Activity {
         testGeneration++;
         handler.removeCallbacks(sampleRunnable);
         worker.shutdownNow();
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         super.onDestroy();
     }
 
@@ -222,6 +223,7 @@ public class LteMonitorActivity extends Activity {
         sampleInFlight = false;
         testStartElapsed = SystemClock.elapsedRealtime();
         testing = true;
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         testGeneration++;
         startButton.setEnabled(false);
         stopButton.setEnabled(true);
@@ -437,6 +439,7 @@ public class LteMonitorActivity extends Activity {
         if (!testing) return;
         testing = false;
         handler.removeCallbacks(sampleRunnable);
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         startButton.setEnabled(true);
         stopButton.setEnabled(false);
         pointNameInput.setEnabled(true);
