@@ -489,8 +489,11 @@ public class LteMonitorActivity extends Activity {
         double lossScore = clamp(100.0 - p.loss * 2.0);
         double signalScore = p.rsrp == Integer.MIN_VALUE ? 50 :
                 clamp((p.rsrp + 120.0) * 2.5);
-        return latencyScore * 0.40 + jitterScore * 0.25 +
-                lossScore * 0.25 + signalScore * 0.10;
+        double cellStabilityScore = p.cellCount == 0 ? 50 :
+                clamp(100.0 - p.cellChanges * 20.0);
+        return latencyScore * 0.35 + jitterScore * 0.25 +
+                lossScore * 0.25 + signalScore * 0.10 +
+                cellStabilityScore * 0.05;
     }
 
     private void renderPoints() {
