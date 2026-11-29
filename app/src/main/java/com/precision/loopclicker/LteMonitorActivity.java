@@ -534,8 +534,8 @@ public class LteMonitorActivity extends Activity {
                     "\nمیانه/P95: " +
                     format(point.latencyMedian) + " / " +
                     format(point.latencyP95) + " ms" +
-                    "\nJitter: " + format(point.jitter) + " ms | Packet loss: " +
-                    format(point.loss) + "%" +
+                    "\nJitter: " + format(point.jitter) + " ms | " +
+                    lossLabel(point.latencyMode) + ": " + format(point.loss) + "%" +
                     "\nRSRP: " + formatInt(point.rsrp) + " dBm | RSRQ: " +
                     formatInt(point.rsrq) + " dB | SINR: " +
                     formatInt(point.sinr) + " dB" +
