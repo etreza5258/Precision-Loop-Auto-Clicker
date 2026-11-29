@@ -420,7 +420,7 @@ public class LteMonitorActivity extends Activity {
                 seconds, TEST_DURATION_SECONDS, sampleCount));
         liveView.setText("روش سنجش تأخیر: " + latencyMode +
                 "\nPing میانگین: " + latency +
-                "\nPacket loss فعلی: " + lossPercent() + "%" +
+                "\n" + lossLabel(latencyMode) + " فعلی: " + lossPercent() + "%" +
                 "\nRSRP: " + formatInt(avgInt(rsrpValues)) + " dBm" +
                 "\nRSRQ: " + formatInt(avgInt(rsrqValues)) + " dB" +
                 "\nSINR: " + formatInt(avgInt(sinrValues)) + " dB" +
@@ -428,6 +428,10 @@ public class LteMonitorActivity extends Activity {
                 "\nPCI: " + lastRadio.pci + " | Cell ID: " +
                 (lastRadio.cellId.isEmpty() ? "--" : lastRadio.cellId) +
                 "\nتغییر سلول: " + cellIds.size());
+    }
+
+    private static String lossLabel(String mode) {
+        return "ICMP Ping".equals(mode) ? "Packet loss" : "نرخ عدم اتصال TCP";
     }
 
     private String lossPercent() {
@@ -524,7 +528,7 @@ public class LteMonitorActivity extends Activity {
             TextView details = text(rank + ". " + point.name +
                     "\nامتیاز کیفیت: " + format(point.score) + " از ۱۰۰" +
                     "\nروش تأخیر: " + point.latencyMode +
-                    "\nPing کمینه/میانگین/بیشینه: " +
+                    "\nتأخیر کمینه/میانگین/بیشینه: " +
                     format(point.latencyMin) + " / " + format(point.latencyAvg) +
                     " / " + format(point.latencyMax) + " ms" +
                     "\nمیانه/P95: " +
@@ -822,7 +826,7 @@ public class LteMonitorActivity extends Activity {
                     "\nکمینه/بیشینه Ping: " + fmt(latencyMin) + " / " +
                     fmt(latencyMax) + " ms" +
                     "\nJitter: " + fmt(jitter) + " ms" +
-                    "\nPacket loss: " + fmt(loss) + "%" +
+                    "\n" + lossLabel(latencyMode) + ": " + fmt(loss) + "%" +
                     "\nباند: " + band + " | EARFCN: " + earfcn +
                     " | PCI: " + pci + " | Cell ID: " +
                     (cellId.isEmpty() ? "--" : cellId) +
