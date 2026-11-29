@@ -50,6 +50,7 @@ import java.util.regex.Pattern;
 
 public class LteMonitorActivity extends Activity {
     private static final int PERMISSION_REQUEST = 731;
+    private static final int WALK_PERMISSION_REQUEST = 732;
     private static final int TEST_DURATION_SECONDS = 120;
     private static final int MAX_POINTS = 20;
     private static final String PREFS = "lte_monitor";
@@ -121,6 +122,9 @@ public class LteMonitorActivity extends Activity {
         buildUi();
         loadPoints();
         renderPoints();
+        float savedBest = preferences.getFloat(KEY_WALK_BEST, -1f);
+        if (savedBest >= 0 && walkScoreView != null)
+            walkScoreView.setText("بهترین رکورد ذخیره‌شده قبلی: " + format(savedBest) + " از ۱۰۰");
         updatePermissionStatus();
     }
 
@@ -272,7 +276,7 @@ public class LteMonitorActivity extends Activity {
             requestPermissions(new String[]{
                     Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.READ_PHONE_STATE
-            }, PERMISSION_REQUEST);
+            }, WALK_PERMISSION_REQUEST);
             return;
         }
         LocationManager location = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
@@ -335,6 +339,7 @@ public class LteMonitorActivity extends Activity {
         walkSinrWindow.add(radio.sinr);
         walkCellWindow.add(radio.cellId + ":" + radio.earfcn + ":" + radio.pci);
         if (walkLatencyWindow.size() > WALK_WINDOW) {
+            walkWindowSamples--;
             if (walkLatencyWindow.remove(0) >= 0) walkWindowSuccesses--;
             walkRsrpWindow.remove(0);
             walkRsrqWindow.remove(0);
@@ -366,7 +371,9 @@ public class LteMonitorActivity extends Activity {
         if (bestWalkScore < 0 || current > bestWalkScore + 2.0) {
             bestWalkScore = current;
             walkRecordNumber++;
-            preferences.edit().putFloat(KEY_WALK_BEST, (float) bestWalkScore).apply();
+            preferences.edit().putFloat(KEY_WALK_BEST, (float) bestWalkScore)
+                    .putLong("walk_best_at", System.currentTimeMillis())
+                    .putInt("walk_best_number", walkRecordNumber).apply();
             playBestTone();
         } else if (lastWalkScore >= 0 && current < lastWalkScore - 4.0) {
             playLowerTone();
@@ -414,6 +421,12 @@ public class LteMonitorActivity extends Activity {
     public void onRequestPermissionsResult(
             int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == WALK_PERMISSION_REQUEST) {
+            if (hasRequiredPermissions()) requestWalkMode();
+            else Toast.makeText(this, "برای راهنمای صوتی، مجوز موقعیت مکانی و تلفن لازم است.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode != PERMISSION_REQUEST) return;
         if (hasRequiredPermissions()) {
             requestStart();
