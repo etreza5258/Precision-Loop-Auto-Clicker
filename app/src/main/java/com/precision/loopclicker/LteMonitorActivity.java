@@ -416,7 +416,8 @@ public class LteMonitorActivity extends Activity {
         statusView.setText(String.format(Locale.US,
                 "آزمایش در حال انجام: %d از %d ثانیه | %d نمونه",
                 seconds, TEST_DURATION_SECONDS, sampleCount));
-        liveView.setText("Ping میانگین: " + latency +
+        liveView.setText("روش سنجش تأخیر: " + latencyMode +
+                "\nPing میانگین: " + latency +
                 "\nPacket loss فعلی: " + lossPercent() + "%" +
                 "\nRSRP: " + formatInt(avgInt(rsrpValues)) + " dBm" +
                 "\nRSRQ: " + formatInt(avgInt(rsrqValues)) + " dB" +
