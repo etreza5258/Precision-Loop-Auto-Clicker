@@ -489,18 +489,20 @@ public class LteMonitorActivity extends Activity {
     }
 
     private double score(Point p) {
-        double latencyScore = p.successes == 0 ? 0 :
+        double latencyScore = p.successes == 0 || p.latencyAvg < 0 ? 0 :
                 clamp(100.0 - p.latencyAvg * 1.25);
-        double jitterScore = p.successes < 2 ? 0 :
+        double p95Score = p.successes == 0 || p.latencyP95 < 0 ? 0 :
+                clamp(100.0 - p.latencyP95 * 1.25);
+        double jitterScore = p.successes < 2 || p.jitter < 0 ? 0 :
                 clamp(100.0 - p.jitter * 2.0);
         double lossScore = clamp(100.0 - p.loss * 2.0);
         double signalScore = p.rsrp == Integer.MIN_VALUE ? 50 :
                 clamp((p.rsrp + 120.0) * 2.5);
         double cellStabilityScore = p.cellCount == 0 ? 50 :
                 clamp(100.0 - p.cellChanges * 20.0);
-        return latencyScore * 0.35 + jitterScore * 0.25 +
-                lossScore * 0.25 + signalScore * 0.10 +
-                cellStabilityScore * 0.05;
+        return latencyScore * 0.35 + p95Score * 0.20 +
+                jitterScore * 0.25 + lossScore * 0.15 +
+                signalScore * 0.03 + cellStabilityScore * 0.02;
     }
 
     private void renderPoints() {
