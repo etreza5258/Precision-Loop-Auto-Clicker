@@ -62,6 +62,7 @@ public class LteMonitorActivity extends Activity {
     private final ArrayList<Integer> rsrqValues = new ArrayList<>();
     private final ArrayList<Integer> sinrValues = new ArrayList<>();
     private final Set<String> cellIds = new HashSet<>();
+    private Radio lastRadio = new Radio();
 
     private EditText pointNameInput;
     private TextView statusView;
@@ -211,6 +212,7 @@ public class LteMonitorActivity extends Activity {
         rsrqValues.clear();
         sinrValues.clear();
         cellIds.clear();
+        lastRadio = new Radio();
         sampleCount = 0;
         successfulPings = 0;
         sampleInFlight = false;
@@ -257,6 +259,7 @@ public class LteMonitorActivity extends Activity {
             handler.post(() -> {
                 if (!testing || generation != testGeneration) return;
                 sampleInFlight = false;
+                lastRadio = radio;
                 sampleCount++;
                 if (ping >= 0) {
                     successfulPings++;
@@ -288,7 +291,7 @@ public class LteMonitorActivity extends Activity {
                 while ((line = reader.readLine()) != null) output.append(line).append('\n');
             }
             Matcher matcher = Pattern.compile(
-                    "time[=<]([0-9]+(?:\\\\.[0-9]+)?)\\\\s*ms",
+                    "time[=<]([0-9]+(?:\\.[0-9]+)?)\\s*ms",
                     Pattern.CASE_INSENSITIVE).matcher(output);
             if (matcher.find()) return Double.parseDouble(matcher.group(1));
         } catch (Exception ignored) {
@@ -385,6 +388,9 @@ public class LteMonitorActivity extends Activity {
                 "\nRSRP: " + formatInt(avgInt(rsrpValues)) + " dBm" +
                 "\nRSRQ: " + formatInt(avgInt(rsrqValues)) + " dB" +
                 "\nSINR: " + formatInt(avgInt(sinrValues)) + " dB" +
+                "\nباند: " + lastRadio.band + " | EARFCN: " + lastRadio.earfcn +
+                "\nPCI: " + lastRadio.pci + " | Cell ID: " +
+                (lastRadio.cellId.isEmpty() ? "--" : lastRadio.cellId) +
                 "\nتغییر سلول: " + cellIds.size());
     }
 
@@ -423,6 +429,10 @@ public class LteMonitorActivity extends Activity {
         point.sinr = avgInt(sinrValues);
         point.cellChanges = Math.max(0, cellIds.size() - 1);
         point.cellCount = cellIds.size();
+        point.band = lastRadio.band;
+        point.pci = lastRadio.pci;
+        point.cellId = lastRadio.cellId;
+        point.earfcn = lastRadio.earfcn;
         point.score = score(point);
 
         int existing = findPoint(point.name);
@@ -481,6 +491,9 @@ public class LteMonitorActivity extends Activity {
                     "\nRSRP: " + formatInt(point.rsrp) + " dBm | RSRQ: " +
                     formatInt(point.rsrq) + " dB | SINR: " +
                     formatInt(point.sinr) + " dB" +
+                    "\nباند: " + point.band + " | EARFCN: " + point.earfcn +
+                    " | PCI: " + point.pci + " | Cell ID: " +
+                    (point.cellId.isEmpty() ? "--" : point.cellId) +
                     "\nتعداد نمونه: " + point.samples +
                     " | تغییر سلول: " + point.cellChanges +
                     "\nآخرین آزمایش: " + new java.text.SimpleDateFormat(
@@ -581,6 +594,10 @@ public class LteMonitorActivity extends Activity {
                 p.sinr = o.optInt("sinr", Integer.MIN_VALUE);
                 p.cellChanges = o.optInt("cellChanges");
                 p.cellCount = o.optInt("cellCount");
+                p.band = o.optString("band", "نامشخص");
+                p.pci = o.optInt("pci", -1);
+                p.cellId = o.optString("cellId", "");
+                p.earfcn = o.optInt("earfcn", -1);
                 p.score = score(p);
                 if (!p.name.isEmpty()) points.add(p);
             }
@@ -609,6 +626,10 @@ public class LteMonitorActivity extends Activity {
                 o.put("sinr", p.sinr);
                 o.put("cellChanges", p.cellChanges);
                 o.put("cellCount", p.cellCount);
+                o.put("band", p.band);
+                o.put("pci", p.pci);
+                o.put("cellId", p.cellId);
+                o.put("earfcn", p.earfcn);
                 array.put(o);
             } catch (Exception ignored) {
             }
@@ -742,6 +763,10 @@ public class LteMonitorActivity extends Activity {
         int sinr = Integer.MIN_VALUE;
         int cellChanges;
         int cellCount;
+        String band = "نامشخص";
+        int pci = -1;
+        String cellId = "";
+        int earfcn = -1;
         double score;
 
         String summary() {
@@ -750,6 +775,9 @@ public class LteMonitorActivity extends Activity {
                     fmt(latencyMax) + " ms" +
                     "\nJitter: " + fmt(jitter) + " ms" +
                     "\nPacket loss: " + fmt(loss) + "%" +
+                    "\nباند: " + band + " | EARFCN: " + earfcn +
+                    " | PCI: " + pci + " | Cell ID: " +
+                    (cellId.isEmpty() ? "--" : cellId) +
                     "\nRSRP / RSRQ / SINR: " + val(rsrp) + " / " +
                     val(rsrq) + " / " + val(sinr) +
                     "\nامتیاز کیفیت: " + fmt(score) + " از ۱۰۰";
