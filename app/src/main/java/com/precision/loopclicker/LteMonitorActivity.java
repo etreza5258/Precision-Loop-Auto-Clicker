@@ -8,6 +8,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.location.LocationManager;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -52,6 +54,8 @@ public class LteMonitorActivity extends Activity {
     private static final int MAX_POINTS = 20;
     private static final String PREFS = "lte_monitor";
     private static final String KEY_POINTS = "saved_points";
+    private static final String KEY_WALK_BEST = "walk_best_score";
+    private static final int WALK_WINDOW = 12;
     private static final String PING_HOST = "1.1.1.1";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -62,6 +66,18 @@ public class LteMonitorActivity extends Activity {
     private final ArrayList<Integer> rsrqValues = new ArrayList<>();
     private final ArrayList<Integer> sinrValues = new ArrayList<>();
     private final Set<String> cellIds = new HashSet<>();
+    private final ArrayList<Double> walkLatencyWindow = new ArrayList<>();
+    private final ArrayList<Integer> walkRsrpWindow = new ArrayList<>();
+    private final ArrayList<Integer> walkRsrqWindow = new ArrayList<>();
+    private final ArrayList<Integer> walkSinrWindow = new ArrayList<>();
+    private final ArrayList<String> walkCellWindow = new ArrayList<>();
+    private ToneGenerator toneGenerator;
+    private boolean walkMode;
+    private int walkWindowSamples;
+    private int walkWindowSuccesses;
+    private int walkRecordNumber;
+    private double bestWalkScore = -1;
+    private double lastWalkScore = -1;
     private Radio lastRadio = new Radio();
     private boolean tcpFallbackActive;
     private String latencyMode = "ICMP Ping";
@@ -72,6 +88,8 @@ public class LteMonitorActivity extends Activity {
     private LinearLayout pointsContainer;
     private Button startButton;
     private Button stopButton;
+    private Button walkButton;
+    private TextView walkScoreView;
     private SharedPreferences preferences;
 
     private boolean testing;
@@ -84,14 +102,14 @@ public class LteMonitorActivity extends Activity {
     private final Runnable sampleRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!testing) return;
-            long elapsed = SystemClock.elapsedRealtime() - testStartElapsed;
-            if (elapsed >= TEST_DURATION_SECONDS * 1000L) {
+            if (!testing && !walkMode) return;
+            if (testing && SystemClock.elapsedRealtime() - testStartElapsed >=
+                    TEST_DURATION_SECONDS * 1000L) {
                 finishTest();
                 return;
             }
             if (!sampleInFlight) collectSample(testGeneration);
-            updateProgress();
+            if (testing) updateProgress();
             handler.postDelayed(this, 1000L);
         }
     };
@@ -112,6 +130,7 @@ public class LteMonitorActivity extends Activity {
         testGeneration++;
         handler.removeCallbacks(sampleRunnable);
         worker.shutdownNow();
+        stopWalkMode();
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         super.onDestroy();
     }
@@ -153,6 +172,18 @@ public class LteMonitorActivity extends Activity {
         stopButton.setEnabled(false);
         stopButton.setOnClickListener(v -> finishTest());
         root.addView(stopButton, matchWrap());
+
+        walkButton = button("شروع راهنمای صوتی بهترین نقطه", 0xFF1565C0);
+        walkButton.setOnClickListener(v -> {
+            if (walkMode) stopWalkMode();
+            else requestWalkMode();
+        });
+        root.addView(walkButton, matchWrap());
+
+        walkScoreView = text("راهنمای صوتی خاموش است.", 14, Color.WHITE, false);
+        walkScoreView.setBackgroundColor(0xFF1B303A);
+        walkScoreView.setPadding(dp(12), dp(12), dp(12), dp(12));
+        root.addView(walkScoreView, matchWrap());
 
         statusView = text("وضعیت: آماده", 15, 0xFFFFCA28, true);
         statusView.setPadding(0, dp(14), 0, dp(8));
@@ -235,6 +266,143 @@ public class LteMonitorActivity extends Activity {
         handler.postDelayed(sampleRunnable, 1000L);
     }
 
+    private void requestWalkMode() {
+        if (testing || walkMode) return;
+        if (!hasRequiredPermissions()) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.READ_PHONE_STATE
+            }, PERMISSION_REQUEST);
+            return;
+        }
+        LocationManager location = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        boolean enabled = location != null &&
+                (location.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                 location.isProviderEnabled(LocationManager.NETWORK_PROVIDER));
+        if (!enabled) {
+            new AlertDialog.Builder(this).setTitle("موقعیت مکانی خاموش است")
+                    .setMessage("برای خواندن اطلاعات LTE، سرویس Location را روشن کن.")
+                    .setPositiveButton("متوجه شدم", null).show();
+            return;
+        }
+        walkLatencyWindow.clear();
+        walkRsrpWindow.clear();
+        walkRsrqWindow.clear();
+        walkSinrWindow.clear();
+        walkCellWindow.clear();
+        walkWindowSamples = 0;
+        walkWindowSuccesses = 0;
+        walkRecordNumber = 0;
+        bestWalkScore = -1;
+        lastWalkScore = -1;
+        sampleInFlight = false;
+        walkMode = true;
+        testGeneration++;
+        try {
+            toneGenerator = new ToneGenerator(AudioManager.STREAM_MUSIC, 100);
+        } catch (Exception ignored) {
+            toneGenerator = null;
+        }
+        walkButton.setText("توقف راهنمای صوتی");
+        statusView.setText("راهنمای صوتی فعال است؛ در خانه حرکت کن.");
+        walkScoreView.setText("در حال اندازه‌گیری کیفیت نقطه فعلی...");
+        handler.removeCallbacks(sampleRunnable);
+        collectSample(testGeneration);
+        handler.postDelayed(sampleRunnable, 1000L);
+    }
+
+    private void stopWalkMode() {
+        if (!walkMode && toneGenerator == null) return;
+        walkMode = false;
+        handler.removeCallbacks(sampleRunnable);
+        if (toneGenerator != null) {
+            toneGenerator.release();
+            toneGenerator = null;
+        }
+        if (walkButton != null) walkButton.setText("شروع راهنمای صوتی بهترین نقطه");
+        if (walkScoreView != null && bestWalkScore >= 0)
+            walkScoreView.setText("راهنما متوقف شد. بهترین رکورد این نوبت: " +
+                    format(bestWalkScore) + " از ۱۰۰ | رکورد شماره " + walkRecordNumber);
+        if (statusView != null) statusView.setText("راهنمای صوتی متوقف شد.");
+    }
+
+    private void recordWalkSample(double ping, Radio radio) {
+        walkWindowSamples++;
+        if (ping >= 0) walkWindowSuccesses++;
+        walkLatencyWindow.add(ping);
+        walkRsrpWindow.add(radio.rsrp);
+        walkRsrqWindow.add(radio.rsrq);
+        walkSinrWindow.add(radio.sinr);
+        walkCellWindow.add(radio.cellId + ":" + radio.earfcn + ":" + radio.pci);
+        if (walkLatencyWindow.size() > WALK_WINDOW) {
+            if (walkLatencyWindow.remove(0) >= 0) walkWindowSuccesses--;
+            walkRsrpWindow.remove(0);
+            walkRsrqWindow.remove(0);
+            walkSinrWindow.remove(0);
+            walkCellWindow.remove(0);
+        }
+        Point p = new Point();
+        ArrayList<Double> validLatency = new ArrayList<>();
+        for (double value : walkLatencyWindow) if (value >= 0) validLatency.add(value);
+        p.samples = walkWindowSamples;
+        p.successes = walkWindowSuccesses;
+        p.latencyAvg = avg(validLatency);
+        p.latencyMin = min(validLatency);
+        p.latencyMax = max(validLatency);
+        p.latencyMedian = percentile(validLatency, 50);
+        p.latencyP95 = percentile(validLatency, 95);
+        p.jitter = jitter(validLatency);
+        p.loss = walkWindowSamples == 0 ? 100 :
+                100.0 * (walkWindowSamples - walkWindowSuccesses) / walkWindowSamples;
+        p.rsrp = avgValidInt(walkRsrpWindow);
+        p.rsrq = avgValidInt(walkRsrqWindow);
+        p.sinr = avgValidInt(walkSinrWindow);
+        Set<String> cells = new HashSet<>(walkCellWindow);
+        cells.remove(":" + -1 + ":" + -1);
+        p.cellCount = cells.size();
+        p.cellChanges = Math.max(0, cells.size() - 1);
+        p.score = score(p);
+        double current = p.score;
+        if (bestWalkScore < 0 || current > bestWalkScore + 2.0) {
+            bestWalkScore = current;
+            walkRecordNumber++;
+            preferences.edit().putFloat(KEY_WALK_BEST, (float) bestWalkScore).apply();
+            playBestTone();
+        } else if (lastWalkScore >= 0 && current < lastWalkScore - 4.0) {
+            playLowerTone();
+        }
+        lastWalkScore = current;
+        walkScoreView.setText("امتیاز فعلی (پنجره ۱۲ نمونه‌ای): " + format(current) +
+                " از ۱۰۰\nبهترین رکورد این نوبت: " + format(bestWalkScore) +
+                " از ۱۰۰ | رکورد شماره " + walkRecordNumber +
+                "\nمیانگین تأخیر: " + format(p.latencyAvg) + " ms | Jitter: " +
+                format(p.jitter) + " ms | افت: " + format(p.loss) + "%" +
+                "\nRSRP: " + formatInt(p.rsrp) + " dBm | RSRQ: " +
+                formatInt(p.rsrq) + " dB | SINR: " + formatInt(p.sinr) + " dB" +
+                "\nبا بوق دوگانه، رکورد جدید اعلام می‌شود.");
+        statusView.setText("راهنمای صوتی فعال است؛ فقط حرکت کن و به بوق‌ها گوش بده.");
+    }
+
+    private int avgValidInt(ArrayList<Integer> values) {
+        ArrayList<Integer> valid = new ArrayList<>();
+        for (int value : values) if (value != Integer.MIN_VALUE) valid.add(value);
+        return avgInt(valid);
+    }
+
+    private void playBestTone() {
+        if (toneGenerator == null) return;
+        toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP2, 170);
+        handler.postDelayed(() -> {
+            if (walkMode && toneGenerator != null)
+                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP2, 170);
+        }, 230L);
+    }
+
+    private void playLowerTone() {
+        if (toneGenerator != null)
+            toneGenerator.startTone(ToneGenerator.TONE_PROP_NACK, 110);
+    }
+
     private boolean hasRequiredPermissions() {
         return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED &&
@@ -257,14 +425,18 @@ public class LteMonitorActivity extends Activity {
     }
 
     private void collectSample(long generation) {
-        if (!testing || sampleInFlight) return;
+        if ((!testing && !walkMode) || sampleInFlight) return;
         sampleInFlight = true;
         worker.execute(() -> {
             double ping = pingOnce();
             Radio radio = readRadio();
             handler.post(() -> {
-                if (!testing || generation != testGeneration) return;
+                if ((!testing && !walkMode) || generation != testGeneration) return;
                 sampleInFlight = false;
+                if (walkMode) {
+                    recordWalkSample(ping, radio);
+                    return;
+                }
                 lastRadio = radio;
                 sampleCount++;
                 if (ping >= 0) {
