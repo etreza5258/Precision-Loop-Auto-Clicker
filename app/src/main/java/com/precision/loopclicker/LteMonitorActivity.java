@@ -63,6 +63,8 @@ public class LteMonitorActivity extends Activity {
     private final ArrayList<Integer> sinrValues = new ArrayList<>();
     private final Set<String> cellIds = new HashSet<>();
     private Radio lastRadio = new Radio();
+    private boolean tcpFallbackActive;
+    private String latencyMode = "ICMP Ping";
 
     private EditText pointNameInput;
     private TextView statusView;
@@ -213,6 +215,8 @@ public class LteMonitorActivity extends Activity {
         sinrValues.clear();
         cellIds.clear();
         lastRadio = new Radio();
+        tcpFallbackActive = false;
+        latencyMode = "ICMP Ping";
         sampleCount = 0;
         successfulPings = 0;
         sampleInFlight = false;
@@ -268,13 +272,15 @@ public class LteMonitorActivity extends Activity {
                 if (radio.rsrp != Integer.MIN_VALUE) rsrpValues.add(radio.rsrp);
                 if (radio.rsrq != Integer.MIN_VALUE) rsrqValues.add(radio.rsrq);
                 if (radio.sinr != Integer.MIN_VALUE) sinrValues.add(radio.sinr);
-                if (!radio.cellId.isEmpty()) cellIds.add(radio.cellId);
+                if (!radio.cellId.isEmpty())
+                    cellIds.add(radio.cellId + ":" + radio.earfcn + ":" + radio.pci);
                 updateProgress();
             });
         });
     }
 
     private double pingOnce() {
+        if (tcpFallbackActive) return tcpConnectOnce();
         Process process = null;
         try {
             process = new ProcessBuilder(
@@ -290,15 +296,42 @@ public class LteMonitorActivity extends Activity {
                 String line;
                 while ((line = reader.readLine()) != null) output.append(line).append('\n');
             }
+            String response = output.toString();
+            String lower = response.toLowerCase(Locale.US);
+            if (lower.contains("operation not permitted") ||
+                    lower.contains("permission denied") ||
+                    lower.contains("not found") ||
+                    lower.contains("no such file")) {
+                tcpFallbackActive = true;
+                latencyMode = "TCP Connect";
+                return tcpConnectOnce();
+            }
             Matcher matcher = Pattern.compile(
                     "time[=<]([0-9]+(?:\\.[0-9]+)?)\\s*ms",
-                    Pattern.CASE_INSENSITIVE).matcher(output);
-            if (matcher.find()) return Double.parseDouble(matcher.group(1));
+                    Pattern.CASE_INSENSITIVE).matcher(response);
+            if (matcher.find()) {
+                latencyMode = "ICMP Ping";
+                return Double.parseDouble(matcher.group(1));
+            }
+        } catch (java.io.IOException ignored) {
+            tcpFallbackActive = true;
+            latencyMode = "TCP Connect";
+            return tcpConnectOnce();
         } catch (Exception ignored) {
         } finally {
             if (process != null) process.destroy();
         }
         return -1;
+    }
+
+    private double tcpConnectOnce() {
+        long start = SystemClock.elapsedRealtimeNanos();
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(PING_HOST, 443), 1200);
+            return (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000.0;
+        } catch (Exception ignored) {
+            return -1;
+        }
     }
 
     private Radio readRadio() {
@@ -415,6 +448,7 @@ public class LteMonitorActivity extends Activity {
         Point point = new Point();
         point.name = pointNameInput.getText().toString().trim();
         point.testedAt = System.currentTimeMillis();
+        point.latencyMode = latencyMode;
         point.samples = sampleCount;
         point.successes = successfulPings;
         point.latencyAvg = avg(latencies);
@@ -482,8 +516,11 @@ public class LteMonitorActivity extends Activity {
 
             TextView details = text(rank + ". " + point.name +
                     "\nامتیاز کیفیت: " + format(point.score) + " از ۱۰۰" +
-                    "\nPing میانگین/میانه/P95: " +
-                    format(point.latencyAvg) + " / " +
+                    "\nروش تأخیر: " + point.latencyMode +
+                    "\nPing کمینه/میانگین/بیشینه: " +
+                    format(point.latencyMin) + " / " + format(point.latencyAvg) +
+                    " / " + format(point.latencyMax) + " ms" +
+                    "\nمیانه/P95: " +
                     format(point.latencyMedian) + " / " +
                     format(point.latencyP95) + " ms" +
                     "\nJitter: " + format(point.jitter) + " ms | Packet loss: " +
@@ -580,6 +617,7 @@ public class LteMonitorActivity extends Activity {
                 Point p = new Point();
                 p.name = o.optString("name", "");
                 p.testedAt = o.optLong("testedAt");
+                p.latencyMode = o.optString("latencyMode", "ICMP Ping");
                 p.samples = o.optInt("samples");
                 p.successes = o.optInt("successes");
                 p.latencyAvg = o.optDouble("latencyAvg", -1);
@@ -612,6 +650,7 @@ public class LteMonitorActivity extends Activity {
             try {
                 o.put("name", p.name);
                 o.put("testedAt", p.testedAt);
+                o.put("latencyMode", p.latencyMode);
                 o.put("samples", p.samples);
                 o.put("successes", p.successes);
                 o.put("latencyAvg", p.latencyAvg);
@@ -749,6 +788,7 @@ public class LteMonitorActivity extends Activity {
     private static class Point {
         String name = "";
         long testedAt;
+        String latencyMode = "ICMP Ping";
         int samples;
         int successes;
         double latencyAvg = -1;
@@ -770,7 +810,8 @@ public class LteMonitorActivity extends Activity {
         double score;
 
         String summary() {
-            return "میانگین Ping: " + fmt(latencyAvg) + " ms" +
+            return "روش سنجش تأخیر: " + latencyMode +
+                    "\nمیانگین Ping: " + fmt(latencyAvg) + " ms" +
                     "\nکمینه/بیشینه Ping: " + fmt(latencyMin) + " / " +
                     fmt(latencyMax) + " ms" +
                     "\nJitter: " + fmt(jitter) + " ms" +
