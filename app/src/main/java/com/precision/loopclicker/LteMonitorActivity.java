@@ -307,7 +307,7 @@ public class LteMonitorActivity extends Activity {
         testGeneration++;
         walkSegmentStartElapsed = SystemClock.elapsedRealtime();
         try {
-            toneGenerator = new ToneGenerator(AudioManager.STREAM_MUSIC, 100);
+            toneGenerator = new ToneGenerator(AudioManager.STREAM_ALARM, 100);
         } catch (Exception ignored) {
             toneGenerator = null;
         }
