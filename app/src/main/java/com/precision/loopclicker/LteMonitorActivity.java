@@ -420,6 +420,8 @@ public class LteMonitorActivity extends Activity {
         }
         walkRecordNumber++;
         point.name = "مکان " + walkRecordNumber;
+        for (Point saved : walkPoints) saved.newestWalkPoint = false;
+        point.newestWalkPoint = true;
         walkPoints.add(point);
         Collections.sort(walkPoints, (a, b) -> Double.compare(b.score, a.score));
         while (walkPoints.size() > MAX_POINTS) walkPoints.remove(walkPoints.size() - 1);
@@ -479,8 +481,10 @@ public class LteMonitorActivity extends Activity {
             LinearLayout.LayoutParams params = matchWrap();
             params.bottomMargin = dp(7);
             walkPointsContainer.addView(card, params);
-            TextView details = text((rank == 1 ? "رتبه ۱ - بهترین مکان" : "رتبه " + rank) +
-                    " | " + point.name + "\nامتیاز کیفیت: " + format(point.score) +
+            String pointLabel = (rank == 1 ? "رتبه ۱ - بهترین مکان" : "رتبه " + rank) +
+                    " | " + point.name + (point.newestWalkPoint ? "  ★ جدیدترین ثبت" : "");
+            TextView details = text(pointLabel +
+                    "\nامتیاز کیفیت: " + format(point.score) +
                     " از ۱۰۰\nRSRP: " + formatInt(point.rsrp) + " dBm | RSRQ: " +
                     formatInt(point.rsrq) + " dB | SINR: " + formatInt(point.sinr) +
                     " dB\nمیانگین تأخیر: " + format(point.latencyAvg) +
@@ -520,6 +524,7 @@ public class LteMonitorActivity extends Activity {
                 p.pci = o.optInt("pci", -1);
                 p.cellId = o.optString("cellId", "");
                 p.earfcn = o.optInt("earfcn", -1);
+                p.newestWalkPoint = o.optBoolean("newestWalkPoint", false);
                 p.score = score(p);
                 if (!p.name.isEmpty()) walkPoints.add(p);
             }
@@ -554,6 +559,7 @@ public class LteMonitorActivity extends Activity {
                 o.put("pci", p.pci);
                 o.put("cellId", p.cellId);
                 o.put("earfcn", p.earfcn);
+                o.put("newestWalkPoint", p.newestWalkPoint);
                 array.put(o);
             } catch (Exception ignored) {
             }
@@ -1157,6 +1163,7 @@ public class LteMonitorActivity extends Activity {
         String cellId = "";
         int earfcn = -1;
         double score;
+        boolean newestWalkPoint;
 
         String summary() {
             return "روش سنجش تأخیر: " + latencyMode +
