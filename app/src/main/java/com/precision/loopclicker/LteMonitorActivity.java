@@ -425,12 +425,15 @@ public class LteMonitorActivity extends Activity {
         while (walkPoints.size() > MAX_POINTS) walkPoints.remove(walkPoints.size() - 1);
         saveWalkPoints();
         renderWalkPoints();
-        int rank = walkPoints.indexOf(point) + 1;
-        if (rank == 1) {
+        int position = walkPoints.indexOf(point);
+        if (position < 0) {
+            Toast.makeText(this, "این مکان ثبت شدنی نبود؛ امتیازش وارد ۲۰ مکان برتر نشد.",
+                    Toast.LENGTH_SHORT).show();
+        } else if (position == 0) {
             Toast.makeText(this, "رکورد جدید؛ این مکان رتبه اول شد!", Toast.LENGTH_SHORT).show();
         } else {
-            Toast.makeText(this, "مکان ثبت شد؛ رتبه " + rank + " از " + walkPoints.size(),
-                    Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "مکان ثبت شد؛ رتبه " + (position + 1) + " از " +
+                    walkPoints.size(), Toast.LENGTH_SHORT).show();
         }
     }
 
