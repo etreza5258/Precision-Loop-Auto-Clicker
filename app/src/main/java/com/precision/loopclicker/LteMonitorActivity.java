@@ -55,8 +55,8 @@ public class LteMonitorActivity extends Activity {
     private static final int MAX_POINTS = 20;
     private static final String PREFS = "lte_monitor";
     private static final String KEY_POINTS = "saved_points";
-    private static final String KEY_WALK_BEST = "walk_best_score";
-    private static final int WALK_WINDOW = 12;
+    private static final String KEY_WALK_POINTS = "walk_points";
+    private static final long WALK_SEGMENT_MS = 30000L;
     private static final String PING_HOST = "1.1.1.1";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -67,18 +67,21 @@ public class LteMonitorActivity extends Activity {
     private final ArrayList<Integer> rsrqValues = new ArrayList<>();
     private final ArrayList<Integer> sinrValues = new ArrayList<>();
     private final Set<String> cellIds = new HashSet<>();
-    private final ArrayList<Double> walkLatencyWindow = new ArrayList<>();
-    private final ArrayList<Integer> walkRsrpWindow = new ArrayList<>();
-    private final ArrayList<Integer> walkRsrqWindow = new ArrayList<>();
-    private final ArrayList<Integer> walkSinrWindow = new ArrayList<>();
-    private final ArrayList<String> walkCellWindow = new ArrayList<>();
+    private final ArrayList<Point> walkPoints = new ArrayList<>();
+    private final ArrayList<Double> walkLatencies = new ArrayList<>();
+    private final ArrayList<Integer> walkRsrpValues = new ArrayList<>();
+    private final ArrayList<Integer> walkRsrqValues = new ArrayList<>();
+    private final ArrayList<Integer> walkSinrValues = new ArrayList<>();
+    private final Set<String> walkCells = new HashSet<>();
     private ToneGenerator toneGenerator;
     private boolean walkMode;
     private int walkWindowSamples;
     private int walkWindowSuccesses;
     private int walkRecordNumber;
-    private double bestWalkScore = -1;
     private double lastWalkScore = -1;
+    private long walkSegmentStartElapsed;
+    private long nextBeepDelayMs = 900L;
+    private boolean beepRunning;
     private Radio lastRadio = new Radio();
     private boolean tcpFallbackActive;
     private String latencyMode = "ICMP Ping";
@@ -91,6 +94,7 @@ public class LteMonitorActivity extends Activity {
     private Button stopButton;
     private Button walkButton;
     private TextView walkScoreView;
+    private LinearLayout walkPointsContainer;
     private SharedPreferences preferences;
 
     private boolean testing;
@@ -122,9 +126,8 @@ public class LteMonitorActivity extends Activity {
         buildUi();
         loadPoints();
         renderPoints();
-        float savedBest = preferences.getFloat(KEY_WALK_BEST, -1f);
-        if (savedBest >= 0 && walkScoreView != null)
-            walkScoreView.setText("بهترین رکورد ذخیره‌شده قبلی: " + format(savedBest) + " از ۱۰۰");
+        loadWalkPoints();
+        renderWalkPoints();
         updatePermissionStatus();
     }
 
@@ -188,6 +191,13 @@ public class LteMonitorActivity extends Activity {
         walkScoreView.setBackgroundColor(0xFF1B303A);
         walkScoreView.setPadding(dp(12), dp(12), dp(12), dp(12));
         root.addView(walkScoreView, matchWrap());
+
+        TextView walkListTitle = text("۲۰ مکان برتر ثبت‌شده در راهنمای صوتی", 18, 0xFFFF9800, true);
+        walkListTitle.setPadding(0, dp(16), 0, dp(8));
+        root.addView(walkListTitle);
+        walkPointsContainer = new LinearLayout(this);
+        walkPointsContainer.setOrientation(LinearLayout.VERTICAL);
+        root.addView(walkPointsContainer, matchWrap());
 
         statusView = text("وضعیت: آماده", 15, 0xFFFFCA28, true);
         statusView.setPadding(0, dp(14), 0, dp(8));
@@ -289,27 +299,22 @@ public class LteMonitorActivity extends Activity {
                     .setPositiveButton("متوجه شدم", null).show();
             return;
         }
-        walkLatencyWindow.clear();
-        walkRsrpWindow.clear();
-        walkRsrqWindow.clear();
-        walkSinrWindow.clear();
-        walkCellWindow.clear();
-        walkWindowSamples = 0;
-        walkWindowSuccesses = 0;
+        clearWalkSegment();
         walkRecordNumber = 0;
-        bestWalkScore = -1;
         lastWalkScore = -1;
         sampleInFlight = false;
         walkMode = true;
         testGeneration++;
+        walkSegmentStartElapsed = SystemClock.elapsedRealtime();
         try {
             toneGenerator = new ToneGenerator(AudioManager.STREAM_MUSIC, 100);
         } catch (Exception ignored) {
             toneGenerator = null;
         }
         walkButton.setText("توقف راهنمای صوتی");
-        statusView.setText("راهنمای صوتی فعال است؛ در خانه حرکت کن.");
-        walkScoreView.setText("در حال اندازه‌گیری کیفیت نقطه فعلی...");
+        statusView.setText("راهنمای صوتی فعال است؛ هر ۳۰ ثانیه نتیجه مکان فعلی ثبت می‌شود.");
+        walkScoreView.setText("در حال اندازه‌گیری؛ صدای رسانه گوشی را برای شنیدن واضح تنظیم کن.");
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         handler.removeCallbacks(sampleRunnable);
         collectSample(testGeneration);
         handler.postDelayed(sampleRunnable, 1000L);
@@ -318,96 +323,239 @@ public class LteMonitorActivity extends Activity {
     private void stopWalkMode() {
         if (!walkMode && toneGenerator == null) return;
         walkMode = false;
+        beepRunning = false;
         handler.removeCallbacks(sampleRunnable);
+        handler.removeCallbacks(beepRunnable);
         if (toneGenerator != null) {
+            toneGenerator.stopTone();
             toneGenerator.release();
             toneGenerator = null;
         }
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (walkButton != null) walkButton.setText("شروع راهنمای صوتی بهترین نقطه");
-        if (walkScoreView != null && bestWalkScore >= 0)
-            walkScoreView.setText("راهنما متوقف شد. بهترین رکورد این نوبت: " +
-                    format(bestWalkScore) + " از ۱۰۰ | رکورد شماره " + walkRecordNumber);
+        if (walkScoreView != null)
+            walkScoreView.setText("راهنما متوقف شد. " + walkPoints.size() +
+                    " مکان در فهرست ذخیره شده است.");
         if (statusView != null) statusView.setText("راهنمای صوتی متوقف شد.");
+    }
+
+    private void clearWalkSegment() {
+        walkLatencies.clear();
+        walkRsrpValues.clear();
+        walkRsrqValues.clear();
+        walkSinrValues.clear();
+        walkCells.clear();
+        walkWindowSamples = 0;
+        walkWindowSuccesses = 0;
+    }
+
+    private Point buildWalkPoint() {
+        Point p = new Point();
+        p.name = "مکان " + (walkRecordNumber + 1);
+        p.testedAt = System.currentTimeMillis();
+        p.latencyMode = latencyMode;
+        p.samples = walkWindowSamples;
+        p.successes = walkWindowSuccesses;
+        p.latencyAvg = avg(walkLatencies);
+        p.latencyMin = min(walkLatencies);
+        p.latencyMax = max(walkLatencies);
+        p.latencyMedian = percentile(walkLatencies, 50);
+        p.latencyP95 = percentile(walkLatencies, 95);
+        p.jitter = jitter(walkLatencies);
+        p.loss = walkWindowSamples == 0 ? 100 :
+                100.0 * (walkWindowSamples - walkWindowSuccesses) / walkWindowSamples;
+        p.rsrp = avgInt(walkRsrpValues);
+        p.rsrq = avgInt(walkRsrqValues);
+        p.sinr = avgInt(walkSinrValues);
+        p.cellCount = walkCells.size();
+        p.cellChanges = Math.max(0, walkCells.size() - 1);
+        p.band = lastRadio.band;
+        p.pci = lastRadio.pci;
+        p.cellId = lastRadio.cellId;
+        p.earfcn = lastRadio.earfcn;
+        p.score = score(p);
+        return p;
     }
 
     private void recordWalkSample(double ping, Radio radio) {
         walkWindowSamples++;
-        if (ping >= 0) walkWindowSuccesses++;
-        walkLatencyWindow.add(ping);
-        walkRsrpWindow.add(radio.rsrp);
-        walkRsrqWindow.add(radio.rsrq);
-        walkSinrWindow.add(radio.sinr);
-        walkCellWindow.add(radio.cellId + ":" + radio.earfcn + ":" + radio.pci);
-        if (walkLatencyWindow.size() > WALK_WINDOW) {
-            walkWindowSamples--;
-            if (walkLatencyWindow.remove(0) >= 0) walkWindowSuccesses--;
-            walkRsrpWindow.remove(0);
-            walkRsrqWindow.remove(0);
-            walkSinrWindow.remove(0);
-            walkCellWindow.remove(0);
+        if (ping >= 0) {
+            walkWindowSuccesses++;
+            walkLatencies.add(ping);
         }
-        Point p = new Point();
-        ArrayList<Double> validLatency = new ArrayList<>();
-        for (double value : walkLatencyWindow) if (value >= 0) validLatency.add(value);
-        p.samples = walkWindowSamples;
-        p.successes = walkWindowSuccesses;
-        p.latencyAvg = avg(validLatency);
-        p.latencyMin = min(validLatency);
-        p.latencyMax = max(validLatency);
-        p.latencyMedian = percentile(validLatency, 50);
-        p.latencyP95 = percentile(validLatency, 95);
-        p.jitter = jitter(validLatency);
-        p.loss = walkWindowSamples == 0 ? 100 :
-                100.0 * (walkWindowSamples - walkWindowSuccesses) / walkWindowSamples;
-        p.rsrp = avgValidInt(walkRsrpWindow);
-        p.rsrq = avgValidInt(walkRsrqWindow);
-        p.sinr = avgValidInt(walkSinrWindow);
-        Set<String> cells = new HashSet<>(walkCellWindow);
-        cells.remove(":" + -1 + ":" + -1);
-        p.cellCount = cells.size();
-        p.cellChanges = Math.max(0, cells.size() - 1);
-        p.score = score(p);
-        double current = p.score;
-        if (bestWalkScore < 0 || current > bestWalkScore + 2.0) {
-            bestWalkScore = current;
-            walkRecordNumber++;
-            preferences.edit().putFloat(KEY_WALK_BEST, (float) bestWalkScore)
-                    .putLong("walk_best_at", System.currentTimeMillis())
-                    .putInt("walk_best_number", walkRecordNumber).apply();
-            playBestTone();
-        } else if (lastWalkScore >= 0 && current < lastWalkScore - 4.0) {
-            playLowerTone();
+        if (radio.rsrp != Integer.MIN_VALUE) walkRsrpValues.add(radio.rsrp);
+        if (radio.rsrq != Integer.MIN_VALUE) walkRsrqValues.add(radio.rsrq);
+        if (radio.sinr != Integer.MIN_VALUE) walkSinrValues.add(radio.sinr);
+        if (!radio.cellId.isEmpty())
+            walkCells.add(radio.cellId + ":" + radio.earfcn + ":" + radio.pci);
+        lastRadio = radio;
+
+        Point current = buildWalkPoint();
+        lastWalkScore = current.score;
+        updateDetectorSound(current.score);
+
+        long elapsed = SystemClock.elapsedRealtime() - walkSegmentStartElapsed;
+        long remaining = Math.max(0, (WALK_SEGMENT_MS - elapsed + 999) / 1000);
+        walkScoreView.setText("امتیاز زنده: " + format(current.score) + " از ۱۰۰" +
+                "\nثبت خودکار مکان بعدی تا: " + remaining + " ثانیه" +
+                "\nنمونه‌های این بازه: " + walkWindowSamples +
+                "\nمیانگین تأخیر: " + format(current.latencyAvg) + " ms | Jitter: " +
+                format(current.jitter) + " ms | افت: " + format(current.loss) + "%" +
+                "\nRSRP: " + formatInt(current.rsrp) + " dBm | RSRQ: " +
+                formatInt(current.rsrq) + " dB | SINR: " + formatInt(current.sinr) + " dB" +
+                "\nتعداد مکان‌های ثبت‌شده: " + walkPoints.size() + " از ۲۰");
+
+        if (elapsed >= WALK_SEGMENT_MS) {
+            saveWalkLocation(current);
+            clearWalkSegment();
+            walkSegmentStartElapsed = SystemClock.elapsedRealtime();
         }
-        lastWalkScore = current;
-        walkScoreView.setText("امتیاز فعلی (پنجره ۱۲ نمونه‌ای): " + format(current) +
-                " از ۱۰۰\nبهترین رکورد این نوبت: " + format(bestWalkScore) +
-                " از ۱۰۰ | رکورد شماره " + walkRecordNumber +
-                "\nمیانگین تأخیر: " + format(p.latencyAvg) + " ms | Jitter: " +
-                format(p.jitter) + " ms | افت: " + format(p.loss) + "%" +
-                "\nRSRP: " + formatInt(p.rsrp) + " dBm | RSRQ: " +
-                formatInt(p.rsrq) + " dB | SINR: " + formatInt(p.sinr) + " dB" +
-                "\nبا بوق دوگانه، رکورد جدید اعلام می‌شود.");
-        statusView.setText("راهنمای صوتی فعال است؛ فقط حرکت کن و به بوق‌ها گوش بده.");
     }
 
-    private int avgValidInt(ArrayList<Integer> values) {
-        ArrayList<Integer> valid = new ArrayList<>();
-        for (int value : values) if (value != Integer.MIN_VALUE) valid.add(value);
-        return avgInt(valid);
+    private void saveWalkLocation(Point point) {
+        if (point.samples < 5) {
+            Toast.makeText(this, "برای ثبت مکان، نمونه کافی در ۳۰ ثانیه جمع‌آوری نشد.",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        walkRecordNumber++;
+        point.name = "مکان " + walkRecordNumber;
+        walkPoints.add(point);
+        Collections.sort(walkPoints, (a, b) -> Double.compare(b.score, a.score));
+        while (walkPoints.size() > MAX_POINTS) walkPoints.remove(walkPoints.size() - 1);
+        saveWalkPoints();
+        renderWalkPoints();
+        int rank = walkPoints.indexOf(point) + 1;
+        if (rank == 1) {
+            Toast.makeText(this, "رکورد جدید؛ این مکان رتبه اول شد!", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "مکان ثبت شد؛ رتبه " + rank + " از " + walkPoints.size(),
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
-    private void playBestTone() {
-        if (toneGenerator == null) return;
-        toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP2, 170);
-        handler.postDelayed(() -> {
-            if (walkMode && toneGenerator != null)
-                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP2, 170);
-        }, 230L);
+    private void updateDetectorSound(double score) {
+        if (!walkMode || toneGenerator == null) return;
+        nextBeepDelayMs = score >= 85 ? 105 : score >= 70 ? 180 :
+                score >= 55 ? 300 : score >= 40 ? 500 : 900;
+        if (!beepRunning) {
+            beepRunning = true;
+            handler.removeCallbacks(beepRunnable);
+            handler.post(beepRunnable);
+        }
     }
 
-    private void playLowerTone() {
-        if (toneGenerator != null)
-            toneGenerator.startTone(ToneGenerator.TONE_PROP_NACK, 110);
+    private final Runnable beepRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!walkMode || toneGenerator == null) {
+                beepRunning = false;
+                return;
+            }
+            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP2, 85);
+            handler.postDelayed(this, nextBeepDelayMs);
+        }
+    };
+
+    private void renderWalkPoints() {
+        if (walkPointsContainer == null) return;
+        walkPointsContainer.removeAllViews();
+        if (walkPoints.isEmpty()) {
+            walkPointsContainer.addView(text("هنوز مکانی ثبت نشده است.", 13, Color.LTGRAY, false));
+            return;
+        }
+        ArrayList<Point> sorted = new ArrayList<>(walkPoints);
+        Collections.sort(sorted, (a, b) -> Double.compare(b.score, a.score));
+        for (int i = 0; i < sorted.size(); i++) {
+            Point point = sorted.get(i);
+            int rank = i + 1;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            card.setBackgroundColor(rank == 1 ? 0xFF174D32 : 0xFF542B2B);
+            LinearLayout.LayoutParams params = matchWrap();
+            params.bottomMargin = dp(7);
+            walkPointsContainer.addView(card, params);
+            TextView details = text((rank == 1 ? "رتبه ۱ - بهترین مکان" : "رتبه " + rank) +
+                    " | " + point.name + "\nامتیاز کیفیت: " + format(point.score) +
+                    " از ۱۰۰\nRSRP: " + formatInt(point.rsrp) + " dBm | RSRQ: " +
+                    formatInt(point.rsrq) + " dB | SINR: " + formatInt(point.sinr) +
+                    " dB\nمیانگین تأخیر: " + format(point.latencyAvg) +
+                    " ms | Jitter: " + format(point.jitter) + " ms | افت: " +
+                    format(point.loss) + "%\nزمان ثبت: " +
+                    new java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                            .format(new java.util.Date(point.testedAt)),
+                    13, Color.WHITE, rank == 1);
+            card.addView(details);
+        }
+    }
+
+    private void loadWalkPoints() {
+        try {
+            JSONArray array = new JSONArray(preferences.getString(KEY_WALK_POINTS, "[]"));
+            for (int i = 0; i < array.length() && i < MAX_POINTS; i++) {
+                JSONObject o = array.getJSONObject(i);
+                Point p = new Point();
+                p.name = o.optString("name", "");
+                p.testedAt = o.optLong("testedAt");
+                p.latencyMode = o.optString("latencyMode", "ICMP Ping");
+                p.samples = o.optInt("samples");
+                p.successes = o.optInt("successes");
+                p.latencyAvg = o.optDouble("latencyAvg", -1);
+                p.latencyMin = o.optDouble("latencyMin", -1);
+                p.latencyMax = o.optDouble("latencyMax", -1);
+                p.latencyMedian = o.optDouble("latencyMedian", -1);
+                p.latencyP95 = o.optDouble("latencyP95", -1);
+                p.jitter = o.optDouble("jitter", -1);
+                p.loss = o.optDouble("loss", 100);
+                p.rsrp = o.optInt("rsrp", Integer.MIN_VALUE);
+                p.rsrq = o.optInt("rsrq", Integer.MIN_VALUE);
+                p.sinr = o.optInt("sinr", Integer.MIN_VALUE);
+                p.cellChanges = o.optInt("cellChanges");
+                p.cellCount = o.optInt("cellCount");
+                p.band = o.optString("band", "نامشخص");
+                p.pci = o.optInt("pci", -1);
+                p.cellId = o.optString("cellId", "");
+                p.earfcn = o.optInt("earfcn", -1);
+                p.score = score(p);
+                if (!p.name.isEmpty()) walkPoints.add(p);
+            }
+            Collections.sort(walkPoints, (a, b) -> Double.compare(b.score, a.score));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void saveWalkPoints() {
+        JSONArray array = new JSONArray();
+        for (Point p : walkPoints) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("name", p.name);
+                o.put("testedAt", p.testedAt);
+                o.put("latencyMode", p.latencyMode);
+                o.put("samples", p.samples);
+                o.put("successes", p.successes);
+                o.put("latencyAvg", p.latencyAvg);
+                o.put("latencyMin", p.latencyMin);
+                o.put("latencyMax", p.latencyMax);
+                o.put("latencyMedian", p.latencyMedian);
+                o.put("latencyP95", p.latencyP95);
+                o.put("jitter", p.jitter);
+                o.put("loss", p.loss);
+                o.put("rsrp", p.rsrp);
+                o.put("rsrq", p.rsrq);
+                o.put("sinr", p.sinr);
+                o.put("cellChanges", p.cellChanges);
+                o.put("cellCount", p.cellCount);
+                o.put("band", p.band);
+                o.put("pci", p.pci);
+                o.put("cellId", p.cellId);
+                o.put("earfcn", p.earfcn);
+                array.put(o);
+            } catch (Exception ignored) {
+            }
+        }
+        preferences.edit().putString(KEY_WALK_POINTS, array.toString()).apply();
     }
 
     private boolean hasRequiredPermissions() {
