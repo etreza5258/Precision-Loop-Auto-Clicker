@@ -34,8 +34,6 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -83,8 +81,8 @@ public class LteMonitorActivity extends Activity {
     private long nextBeepDelayMs = 900L;
     private boolean beepRunning;
     private Radio lastRadio = new Radio();
-    private boolean tcpFallbackActive;
-    private String latencyMode = "ICMP Ping";
+    private boolean icmpUnavailable;
+    private String latencyMode = "ICMP Echo RTT";
 
     private EditText pointNameInput;
     private TextView statusView;
@@ -261,8 +259,8 @@ public class LteMonitorActivity extends Activity {
         sinrValues.clear();
         cellIds.clear();
         lastRadio = new Radio();
-        tcpFallbackActive = false;
-        latencyMode = "ICMP Ping";
+        icmpUnavailable = false;
+        latencyMode = "ICMP Echo RTT";
         sampleCount = 0;
         successfulPings = 0;
         sampleInFlight = false;
@@ -399,7 +397,7 @@ public class LteMonitorActivity extends Activity {
         walkScoreView.setText("امتیاز زنده: " + format(current.score) + " از ۱۰۰" +
                 "\nثبت خودکار مکان بعدی تا: " + remaining + " ثانیه" +
                 "\nنمونه‌های این بازه: " + walkWindowSamples +
-                "\nمیانگین تأخیر: " + format(current.latencyAvg) + " ms | Jitter: " +
+                "\nمیانگین پینگ RTT: " + format(current.latencyAvg) + " ms | Jitter: " +
                 format(current.jitter) + " ms | افت: " + format(current.loss) + "%" +
                 "\nباند و فرکانس: " + bandFrequency(current.band) +
                 "\nRSRP: " + formatInt(current.rsrp) + " dBm | RSRQ: " +
@@ -506,7 +504,8 @@ public class LteMonitorActivity extends Activity {
                 Point p = new Point();
                 p.name = o.optString("name", "");
                 p.testedAt = o.optLong("testedAt");
-                p.latencyMode = o.optString("latencyMode", "ICMP Ping");
+                p.latencyMode = o.optString("latencyMode", "ICMP Echo RTT");
+                if ("TCP Connect".equals(p.latencyMode)) continue;
                 p.samples = o.optInt("samples");
                 p.successes = o.optInt("successes");
                 p.latencyAvg = o.optDouble("latencyAvg", -1);
@@ -625,58 +624,55 @@ public class LteMonitorActivity extends Activity {
     }
 
     private double pingOnce() {
-        if (tcpFallbackActive) return tcpConnectOnce();
         Process process = null;
         try {
             process = new ProcessBuilder(
-                    "/system/bin/ping", "-c", "1", "-W", "1", PING_HOST)
+                    "su", "-c",
+                    "/system/bin/ping -n -c 1 -W 1 -s 32 " + PING_HOST)
                     .redirectErrorStream(true).start();
-            if (!process.waitFor(1400L, TimeUnit.MILLISECONDS)) {
+            if (!process.waitFor(1800L, TimeUnit.MILLISECONDS)) {
                 process.destroy();
                 return -1;
             }
+
             StringBuilder output = new StringBuilder();
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(process.getInputStream()))) {
                 String line;
-                while ((line = reader.readLine()) != null) output.append(line).append('\n');
+                while ((line = reader.readLine()) != null)
+                    output.append(line).append('\n');
             }
+
             String response = output.toString();
             String lower = response.toLowerCase(Locale.US);
             if (lower.contains("operation not permitted") ||
                     lower.contains("permission denied") ||
                     lower.contains("not found") ||
-                    lower.contains("no such file")) {
-                tcpFallbackActive = true;
-                latencyMode = "TCP Connect";
-                return tcpConnectOnce();
+                    lower.contains("no such file") ||
+                    lower.contains("su:")) {
+                icmpUnavailable = true;
+                latencyMode = "ICMP unavailable";
+                return -1;
             }
+
             Matcher matcher = Pattern.compile(
-                    "time[=<]([0-9]+(?:\\.[0-9]+)?)\\s*ms",
+                    "time([=<])([0-9]+(?:\\.[0-9]+)?)\\s*ms",
                     Pattern.CASE_INSENSITIVE).matcher(response);
             if (matcher.find()) {
-                latencyMode = "ICMP Ping";
-                return Double.parseDouble(matcher.group(1));
+                latencyMode = "ICMP Echo RTT";
+                double value = Double.parseDouble(matcher.group(2));
+                return "<".equals(matcher.group(1)) ? value / 2.0 : value;
             }
         } catch (java.io.IOException ignored) {
-            tcpFallbackActive = true;
-            latencyMode = "TCP Connect";
-            return tcpConnectOnce();
+            icmpUnavailable = true;
+            latencyMode = "ICMP unavailable";
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
         } catch (Exception ignored) {
         } finally {
             if (process != null) process.destroy();
         }
         return -1;
-    }
-
-    private double tcpConnectOnce() {
-        long start = SystemClock.elapsedRealtimeNanos();
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(PING_HOST, 443), 1200);
-            return (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000.0;
-        } catch (Exception ignored) {
-            return -1;
-        }
     }
 
     private Radio readRadio() {
@@ -796,7 +792,7 @@ public class LteMonitorActivity extends Activity {
         statusView.setText(String.format(Locale.US,
                 "آزمایش در حال انجام: %d از %d ثانیه | %d نمونه",
                 seconds, TEST_DURATION_SECONDS, sampleCount));
-        liveView.setText("روش سنجش تأخیر: " + latencyMode +
+        liveView.setText("روش سنجش پینگ: " + latencyMode +
                 "\nتأخیر میانگین: " + latency +
                 "\n" + lossLabel(latencyMode) + " فعلی: " + lossPercent() + "%" +
                 "\nRSRP: " + formatInt(avgInt(rsrpValues)) + " dBm" +
@@ -810,10 +806,11 @@ public class LteMonitorActivity extends Activity {
     }
 
     private static String lossLabel(String mode) {
-        return "ICMP Ping".equals(mode) ? "Packet loss" : "نرخ عدم اتصال TCP";
+        return "ICMP Echo RTT".equals(mode) ? "Packet loss (ICMP)" : "وضعیت ICMP";
     }
 
     private String lossPercent() {
+        if (icmpUnavailable) return "--";
         if (sampleCount == 0) return "0.0";
         return format(100.0 * (sampleCount - successfulPings) / sampleCount);
     }
@@ -1180,7 +1177,7 @@ public class LteMonitorActivity extends Activity {
     private static class Point {
         String name = "";
         long testedAt;
-        String latencyMode = "ICMP Ping";
+        String latencyMode = "ICMP Echo RTT";
         int samples;
         int successes;
         double latencyAvg = -1;
