@@ -488,7 +488,7 @@ public class LteMonitorActivity extends Activity {
                     "\nامتیاز کیفیت: " + format(point.score) +
                     " از ۱۰۰\nRSRP: " + formatInt(point.rsrp) + " dBm | RSRQ: " +
                     formatInt(point.rsrq) + " dB | SINR: " + formatInt(point.sinr) +
-                    " dB\nمیانگین تأخیر: " + format(point.latencyAvg) +
+                    " dB\nمیانگین پینگ RTT: " + format(point.latencyAvg) +
                     " ms | Jitter: " + format(point.jitter) + " ms | افت: " +
                     format(point.loss) + "%\nزمان ثبت: " +
                     new java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
@@ -908,7 +908,7 @@ public class LteMonitorActivity extends Activity {
             TextView details = text(rank + ". " + point.name +
                     "\nامتیاز کیفیت: " + format(point.score) + " از ۱۰۰" +
                     "\nروش تأخیر: " + point.latencyMode +
-                    "\nتأخیر کمینه/میانگین/بیشینه: " +
+                    "\nپینگ کمینه/میانگین/بیشینه: " +
                     format(point.latencyMin) + " / " + format(point.latencyAvg) +
                     " / " + format(point.latencyMax) + " ms" +
                     "\nمیانه/P95: " +
@@ -1205,7 +1205,7 @@ public class LteMonitorActivity extends Activity {
         String summary() {
             return "روش سنجش پینگ: " + latencyMode +
                     "\nمیانگین پینگ RTT: " + fmt(latencyAvg) + " ms" +
-                    "\nکمینه/بیشینه تأخیر: " + fmt(latencyMin) + " / " +
+                    "\nکمینه/بیشینه پینگ: " + fmt(latencyMin) + " / " +
                     fmt(latencyMax) + " ms" +
                     "\nJitter: " + fmt(jitter) + " ms" +
                     "\n" + lossLabel(latencyMode) + ": " + fmt(loss) + "%" +
