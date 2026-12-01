@@ -401,6 +401,7 @@ public class LteMonitorActivity extends Activity {
                 "\nنمونه‌های این بازه: " + walkWindowSamples +
                 "\nمیانگین تأخیر: " + format(current.latencyAvg) + " ms | Jitter: " +
                 format(current.jitter) + " ms | افت: " + format(current.loss) + "%" +
+                "\nباند و فرکانس: " + bandFrequency(current.band) +
                 "\nRSRP: " + formatInt(current.rsrp) + " dBm | RSRQ: " +
                 formatInt(current.rsrq) + " dB | SINR: " + formatInt(current.sinr) + " dB" +
                 "\nتعداد مکان‌های ثبت‌شده: " + walkPoints.size() + " از ۲۰");
@@ -723,6 +724,41 @@ public class LteMonitorActivity extends Activity {
                 ? Integer.MIN_VALUE : value;
     }
 
+    private String frequencyForBand(String band) {
+        switch (band) {
+            case "B1": return "2100 MHz";
+            case "B2": return "1900 MHz";
+            case "B3": return "1800 MHz";
+            case "B4": return "1700 MHz";
+            case "B5": return "850 MHz";
+            case "B7": return "2600 MHz";
+            case "B8": return "900 MHz";
+            case "B12":
+            case "B13":
+            case "B17":
+            case "B28": return "700 MHz";
+            case "B18":
+            case "B19":
+            case "B26": return "850 MHz";
+            case "B20": return "800 MHz";
+            case "B25": return "1900 MHz";
+            case "B30": return "2300 MHz";
+            case "B38": return "2600 MHz";
+            case "B40": return "2300 MHz";
+            case "B41": return "2500 MHz";
+            case "B42": return "3500 MHz";
+            case "B43": return "3700 MHz";
+            case "B48": return "3500 MHz";
+            default: return "نامشخص";
+        }
+    }
+
+    private String bandFrequency(String band) {
+        String frequency = frequencyForBand(band);
+        return "نامشخص".equals(frequency) ? band + " — فرکانس نامشخص" :
+                band + " — " + frequency;
+    }
+
     private String bandForEarfcn(int n) {
         if (n < 0) return "نامشخص";
         if (n <= 599) return "B1";
@@ -766,7 +802,8 @@ public class LteMonitorActivity extends Activity {
                 "\nRSRP: " + formatInt(avgInt(rsrpValues)) + " dBm" +
                 "\nRSRQ: " + formatInt(avgInt(rsrqValues)) + " dB" +
                 "\nSINR: " + formatInt(avgInt(sinrValues)) + " dB" +
-                "\nباند: " + lastRadio.band + " | EARFCN: " + lastRadio.earfcn +
+                "\nباند و فرکانس: " + bandFrequency(lastRadio.band) +
+                " | EARFCN: " + lastRadio.earfcn +
                 "\nPCI: " + lastRadio.pci + " | Cell ID: " +
                 (lastRadio.cellId.isEmpty() ? "--" : lastRadio.cellId) +
                 "\nتغییر سلول: " + cellIds.size());
@@ -883,7 +920,7 @@ public class LteMonitorActivity extends Activity {
                     "\nRSRP: " + formatInt(point.rsrp) + " dBm | RSRQ: " +
                     formatInt(point.rsrq) + " dB | SINR: " +
                     formatInt(point.sinr) + " dB" +
-                    "\nباند: " + point.band + " | EARFCN: " + point.earfcn +
+                    "\nباند و فرکانس: " + bandFrequency(point.band) + " | EARFCN: " + point.earfcn +
                     " | PCI: " + point.pci + " | Cell ID: " +
                     (point.cellId.isEmpty() ? "--" : point.cellId) +
                     "\nتعداد نمونه: " + point.samples +
@@ -1172,7 +1209,7 @@ public class LteMonitorActivity extends Activity {
                     fmt(latencyMax) + " ms" +
                     "\nJitter: " + fmt(jitter) + " ms" +
                     "\n" + lossLabel(latencyMode) + ": " + fmt(loss) + "%" +
-                    "\nباند: " + band + " | EARFCN: " + earfcn +
+                    "\nباند و فرکانس: " + bandFrequency(band) + " | EARFCN: " + earfcn +
                     " | PCI: " + pci + " | Cell ID: " +
                     (cellId.isEmpty() ? "--" : cellId) +
                     "\nRSRP / RSRQ / SINR: " + val(rsrp) + " / " +
