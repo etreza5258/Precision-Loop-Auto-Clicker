@@ -724,7 +724,7 @@ public class LteMonitorActivity extends Activity {
                 ? Integer.MIN_VALUE : value;
     }
 
-    private String frequencyForBand(String band) {
+    private static String frequencyForBand(String band) {
         switch (band) {
             case "B1": return "2100 MHz";
             case "B2": return "1900 MHz";
@@ -753,7 +753,7 @@ public class LteMonitorActivity extends Activity {
         }
     }
 
-    private String bandFrequency(String band) {
+    private static String bandFrequency(String band) {
         String frequency = frequencyForBand(band);
         return "نامشخص".equals(frequency) ? band + " — فرکانس نامشخص" :
                 band + " — " + frequency;
