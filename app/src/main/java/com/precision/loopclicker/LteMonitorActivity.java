@@ -298,6 +298,8 @@ public class LteMonitorActivity extends Activity {
             return;
         }
         clearWalkSegment();
+        icmpUnavailable = false;
+        latencyMode = "ICMP Echo RTT";
         walkRecordNumber = 0;
         lastWalkScore = -1;
         sampleInFlight = false;
@@ -793,7 +795,7 @@ public class LteMonitorActivity extends Activity {
                 "آزمایش در حال انجام: %d از %d ثانیه | %d نمونه",
                 seconds, TEST_DURATION_SECONDS, sampleCount));
         liveView.setText("روش سنجش پینگ: " + latencyMode +
-                "\nتأخیر میانگین: " + latency +
+                "\nمیانگین پینگ RTT: " + latency +
                 "\n" + lossLabel(latencyMode) + " فعلی: " + lossPercent() + "%" +
                 "\nRSRP: " + formatInt(avgInt(rsrpValues)) + " dBm" +
                 "\nRSRQ: " + formatInt(avgInt(rsrqValues)) + " dB" +
@@ -1006,7 +1008,8 @@ public class LteMonitorActivity extends Activity {
                 Point p = new Point();
                 p.name = o.optString("name", "");
                 p.testedAt = o.optLong("testedAt");
-                p.latencyMode = o.optString("latencyMode", "ICMP Ping");
+                p.latencyMode = o.optString("latencyMode", "ICMP Echo RTT");
+                if ("TCP Connect".equals(p.latencyMode)) continue;
                 p.samples = o.optInt("samples");
                 p.successes = o.optInt("successes");
                 p.latencyAvg = o.optDouble("latencyAvg", -1);
@@ -1200,8 +1203,8 @@ public class LteMonitorActivity extends Activity {
         boolean newestWalkPoint;
 
         String summary() {
-            return "روش سنجش تأخیر: " + latencyMode +
-                    "\nتأخیر میانگین: " + fmt(latencyAvg) + " ms" +
+            return "روش سنجش پینگ: " + latencyMode +
+                    "\nمیانگین پینگ RTT: " + fmt(latencyAvg) + " ms" +
                     "\nکمینه/بیشینه تأخیر: " + fmt(latencyMin) + " / " +
                     fmt(latencyMax) + " ms" +
                     "\nJitter: " + fmt(jitter) + " ms" +
