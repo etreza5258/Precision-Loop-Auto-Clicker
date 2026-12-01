@@ -626,6 +626,7 @@ public class LteMonitorActivity extends Activity {
     }
 
     private double pingOnce() {
+        if (icmpUnavailable) return -1;
         Process process = null;
         try {
             process = new ProcessBuilder(
@@ -633,6 +634,8 @@ public class LteMonitorActivity extends Activity {
                     "/system/bin/ping -n -c 1 -W 1 -s 32 " + PING_HOST)
                     .redirectErrorStream(true).start();
             if (!process.waitFor(1800L, TimeUnit.MILLISECONDS)) {
+                icmpUnavailable = true;
+                latencyMode = "ICMP unavailable";
                 process.destroy();
                 return -1;
             }
