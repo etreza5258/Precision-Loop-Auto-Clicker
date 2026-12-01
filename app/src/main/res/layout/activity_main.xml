@@ -324,6 +324,16 @@
             android:text="نمایش نشانگر و پنل شناور"/>
 
         <Button
+            android:id="@+id/lteMonitorButton"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="18dp"
+            android:text="سنجش قدرت و کیفیت سیگنال LTE"
+            android:textStyle="bold"
+            android:backgroundTint="#1565C0"
+            android:textColor="#FFFFFF"/>
+
+        <Button
             android:id="@+id/shutdownButton"
             android:layout_width="match_parent"
             android:layout_height="56dp"
