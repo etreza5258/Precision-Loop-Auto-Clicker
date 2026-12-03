@@ -2,6 +2,7 @@
 """Read-only Precision Loop source audit using the Gemini Interactions API."""
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
@@ -50,6 +51,18 @@ def build_context():
             continue
         if "\x00" in data:
             continue
+        data = re.sub(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
+            "[REDACTED PRIVATE KEY]",
+            data,
+        )
+        data = re.sub(
+            r"(?i)(api[_-]?key|access[_-]?token|client[_-]?secret|password)(\s*[:=]\s*)['\"]?[^\s'\";,]+",
+            r"\1\2[REDACTED]",
+            data,
+        )
+        data = re.sub(r"AIza[0-9A-Za-z_-]{30,}", "[REDACTED GOOGLE API KEY]", data)
+        data = re.sub(r"gh[pousr]_[A-Za-z0-9_]{20,}", "[REDACTED GITHUB TOKEN]", data)
         remaining = MAX_TOTAL_CHARS - used
         if remaining <= 0:
             break
