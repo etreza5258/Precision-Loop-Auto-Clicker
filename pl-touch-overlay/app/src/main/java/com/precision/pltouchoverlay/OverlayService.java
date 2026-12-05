@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.os.IBinder;
+import android.os.Handler;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -25,6 +26,8 @@ public class OverlayService extends Service {
     private float downX, downY;
     private int startX, startY;
     private volatile boolean busy;
+    private final Handler ui = new Handler();
+    private Runnable countdownTask;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -90,13 +93,38 @@ public class OverlayService extends Service {
             long targetMs = intent.getLongExtra("target_ms", 0);
             int count = intent.getIntExtra("count", 1);
             int intervalMs = intent.getIntExtra("interval_ms", 2);
+            busy = true;
+            showCountdown(targetMs);
             new Thread(() -> runSchedule(targetMs, count, intervalMs), "PLTouchSchedule").start();
         }
         return START_STICKY;
     }
 
+    private void showCountdown(long targetMs) {
+        if (countdownTask != null) ui.removeCallbacks(countdownTask);
+        countdownTask = new Runnable() {
+            @Override public void run() {
+                if (button == null || !busy) return;
+                long left = targetMs - System.currentTimeMillis();
+                if (left > 0) {
+                    long tenths = (left + 99) / 100;
+                    long totalSeconds = tenths / 10;
+                    String time = String.format(java.util.Locale.US, "%02d:%02d.%d",
+                        totalSeconds / 60, totalSeconds % 60, tenths % 10);
+                    button.setText("شروع تا\\n" + time);
+                    button.setTextSize(10);
+                    ui.postDelayed(this, 100);
+                } else {
+                    button.setText("در حال\\nاجرا");
+                    button.setTextSize(11);
+                    ui.postDelayed(this, 250);
+                }
+            }
+        };
+        ui.post(countdownTask);
+    }
+
     private void runSchedule(long targetMs, int count, int intervalMs) {
-        busy = true;
         PowerManager.WakeLock lock = null;
         Process process = null;
         try {
@@ -126,6 +154,14 @@ public class OverlayService extends Service {
         } finally {
             if (lock != null && lock.isHeld()) lock.release();
             busy = false;
+            ui.post(() -> {
+                if (countdownTask != null) ui.removeCallbacks(countdownTask);
+                countdownTask = null;
+                if (button != null) {
+                    button.setText("PL\\n270,480");
+                    button.setTextSize(12);
+                }
+            });
         }
     }
 
@@ -155,6 +191,7 @@ public class OverlayService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (countdownTask != null) ui.removeCallbacks(countdownTask);
         if (wm != null && button != null) {
             try { wm.removeView(button); } catch (Exception ignored) {}
         }
