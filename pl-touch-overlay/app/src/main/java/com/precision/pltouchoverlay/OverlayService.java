@@ -106,7 +106,7 @@ public class OverlayService extends Service {
 
             long remainingMs = Math.max(0L, targetMs - System.currentTimeMillis());
             long monotonicTarget = System.nanoTime() + remainingMs * 1000000L;
-            String bin = "/data/data/com.termux/files/home/pl-touch/pl-touch/pl-touch";
+            String bin = "/data/local/tmp/pl-touch";
             String cmd = bin + " --width 540 --height 960 --hold-us 1000 --interval-us --start-at-ns "
                 + monotonicTarget;
             process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
@@ -135,7 +135,7 @@ public class OverlayService extends Service {
         new Thread(() -> {
             Process p = null;
             try {
-                String bin = "/data/data/com.termux/files/home/pl-touch/pl-touch/pl-touch";
+                String bin = "/data/local/tmp/pl-touch";
                 String cmd = "printf '270 480\\nquit\\n' | " + bin
                     + " --width 540 --height 960 --hold-ms 5";
                 p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
