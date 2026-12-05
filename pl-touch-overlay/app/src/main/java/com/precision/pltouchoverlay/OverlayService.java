@@ -46,7 +46,7 @@ public class OverlayService extends Service {
         }
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         button = new TextView(this);
-        button.setText("PL\n270,480");
+        button.setText("PL\nانتخاب محل");
         button.setTextColor(Color.WHITE);
         button.setTextSize(12);
         button.setTypeface(Typeface.DEFAULT_BOLD);
@@ -93,9 +93,11 @@ public class OverlayService extends Service {
             long targetMs = intent.getLongExtra("target_ms", 0);
             int count = intent.getIntExtra("count", 1);
             int intervalMs = intent.getIntExtra("interval_ms", 2);
+            int x = params == null ? 270 : Math.max(0, Math.min(539, params.x + 36));
+            int y = params == null ? 480 : Math.max(0, Math.min(959, params.y + 36));
             busy = true;
             showCountdown(targetMs);
-            new Thread(() -> runSchedule(targetMs, count, intervalMs), "PLTouchSchedule").start();
+            new Thread(() -> runSchedule(targetMs, count, intervalMs, x, y), "PLTouchSchedule").start();
         }
         return START_STICKY;
     }
@@ -124,7 +126,7 @@ public class OverlayService extends Service {
         ui.post(countdownTask);
     }
 
-    private void runSchedule(long targetMs, int count, int intervalMs) {
+    private void runSchedule(long targetMs, int count, int intervalMs, int x, int y) {
         PowerManager.WakeLock lock = null;
         Process process = null;
         try {
@@ -144,7 +146,7 @@ public class OverlayService extends Service {
             if (!"READY".equals(ready)) throw new IOException("ابزار uinput آماده نشد");
 
             OutputStreamWriter writer = new OutputStreamWriter(process.getOutputStream());
-            writer.write("270 480 " + count + " " + (intervalMs * 1000) + "\nquit\n");
+            writer.write(x + " " + y + " " + count + " " + (intervalMs * 1000) + "\nquit\n");
             writer.flush();
             if (process.waitFor() != 0) throw new IOException("اجرای ابزار با خطا متوقف شد");
             notifyResult("اجرای " + count + " لمس تمام شد");
@@ -167,12 +169,14 @@ public class OverlayService extends Service {
 
     private void sendImmediateTap() {
         if (busy) return;
+        final int x = Math.max(0, Math.min(539, params.x + 36));
+        final int y = Math.max(0, Math.min(959, params.y + 36));
         busy = true;
         new Thread(() -> {
             Process p = null;
             try {
                 String bin = "/data/local/tmp/pl-touch";
-                String cmd = "printf '270 480\\nquit\\n' | " + bin
+                String cmd = "printf '" + x + " " + y + "\\nquit\\n' | " + bin
                     + " --width 540 --height 960 --hold-ms 5";
                 p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
                 if (p.waitFor() != 0) throw new IOException("فرمان لمس اجرا نشد");
@@ -185,7 +189,9 @@ public class OverlayService extends Service {
 
     private void notifyResult(String message) {
         new android.os.Handler(getMainLooper()).post(() -> {
-            if (button != null) button.setText("PL\n270,480");
+            if (button != null && !busy) button.setText("PL\n" +
+                Math.max(0, Math.min(539, params.x + 36)) + "," +
+                Math.max(0, Math.min(959, params.y + 36)));
             Toast.makeText(this, message, Toast.LENGTH_LONG).show();
         });
     }
