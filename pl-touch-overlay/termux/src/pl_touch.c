@@ -52,13 +52,18 @@ static int tap(int x, int y) {
         fprintf(stderr, "مختصات خارج از محدوده است (x: 0-%d, y: 0-%d)\n", max_x, max_y);
         return -1;
     }
-    if (emit(EV_ABS, ABS_X, x) || emit(EV_ABS, ABS_Y, y) ||
-        emit(EV_KEY, BTN_TOUCH, 1) || sync_event()) return -1;
+    if (emit(EV_KEY, BTN_TOUCH, 1) ||
+        emit(EV_ABS, ABS_X, x) || emit(EV_ABS, ABS_Y, y) ||
+        emit(EV_ABS, ABS_MT_SLOT, 0) ||
+        emit(EV_ABS, ABS_MT_TRACKING_ID, 1) ||
+        emit(EV_ABS, ABS_MT_POSITION_X, x) ||
+        emit(EV_ABS, ABS_MT_POSITION_Y, y) || sync_event()) return -1;
     if (hold_us > 0) {
         struct timespec t = { hold_us / 1000000, (hold_us % 1000000) * 1000L };
         while (nanosleep(&t, &t) && errno == EINTR && running) {}
     }
-    if (emit(EV_KEY, BTN_TOUCH, 0) || sync_event()) return -1;
+    if (emit(EV_ABS, ABS_MT_TRACKING_ID, -1) ||
+        emit(EV_KEY, BTN_TOUCH, 0) || sync_event()) return -1;
     return 0;
 }
 
@@ -70,7 +75,11 @@ static int create_device(void) {
         ioctl(ufd, UI_SET_KEYBIT, BTN_TOUCH) < 0 ||
         ioctl(ufd, UI_SET_EVBIT, EV_ABS) < 0 ||
         ioctl(ufd, UI_SET_ABSBIT, ABS_X) < 0 ||
-        ioctl(ufd, UI_SET_ABSBIT, ABS_Y) < 0) {
+        ioctl(ufd, UI_SET_ABSBIT, ABS_Y) < 0 ||
+        ioctl(ufd, UI_SET_ABSBIT, ABS_MT_SLOT) < 0 ||
+        ioctl(ufd, UI_SET_ABSBIT, ABS_MT_TRACKING_ID) < 0 ||
+        ioctl(ufd, UI_SET_ABSBIT, ABS_MT_POSITION_X) < 0 ||
+        ioctl(ufd, UI_SET_ABSBIT, ABS_MT_POSITION_Y) < 0) {
         perror("configure uinput"); return -1;
     }
 #ifdef UI_SET_PROPBIT
@@ -87,6 +96,10 @@ static int create_device(void) {
     dev.id.version = 1;
     dev.absmin[ABS_X] = 0; dev.absmax[ABS_X] = max_x;
     dev.absmin[ABS_Y] = 0; dev.absmax[ABS_Y] = max_y;
+    dev.absmin[ABS_MT_SLOT] = 0; dev.absmax[ABS_MT_SLOT] = 0;
+    dev.absmin[ABS_MT_TRACKING_ID] = 0; dev.absmax[ABS_MT_TRACKING_ID] = 65535;
+    dev.absmin[ABS_MT_POSITION_X] = 0; dev.absmax[ABS_MT_POSITION_X] = max_x;
+    dev.absmin[ABS_MT_POSITION_Y] = 0; dev.absmax[ABS_MT_POSITION_Y] = max_y;
     if (write(ufd, &dev, sizeof(dev)) != (ssize_t)sizeof(dev)) {
         perror("write uinput device"); return -1;
     }
