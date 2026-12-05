@@ -2,7 +2,10 @@ package com.precision.pltouchoverlay;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.widget.Button;
@@ -17,8 +20,10 @@ import java.util.Date;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
+    private static final int REQUEST_OVERLAY = 41;
     private LinearLayout layout;
     private EditText timeInput, countInput, intervalInput;
+    private boolean pendingSchedule, pendingOverlay;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -33,7 +38,7 @@ public class MainActivity extends Activity {
         layout.addView(title);
 
         TextView info = new TextView(this);
-        info.setText("زمان گوشی مبناست. قالب زمان: ساعت:دقیقه:ثانیه.میلی‌ثانیه\nاگر زمان واردشده گذشته باشد، برای فردا تنظیم می‌شود. دکمه شناور را بکشید و روی محل دلخواه قرار دهید؛ لمس و زمان‌بندی در مرکز دکمه انجام می‌شود.");
+        info.setText("برای نمایش دکمه شناور، مجوز «نمایش روی برنامه‌ها» لازم است. دکمه را بکشید و روی محل دلخواه بگذارید. برای شمارش معکوس، زمان هدف را وارد و «ثبت زمان‌بندی» را بزنید؛ شمارش روی دکمه شناور نمایش داده می‌شود.");
         info.setTextSize(14);
         info.setPadding(0, 18, 0, 18);
         layout.addView(info);
@@ -48,13 +53,47 @@ public class MainActivity extends Activity {
         schedule.setOnClickListener(v -> schedule());
 
         Button now = new Button(this);
-        now.setText("نمایش دکمه شناور (لمس فوری)");
+        now.setText("نمایش دکمه شناور");
         layout.addView(now);
         now.setOnClickListener(v -> {
-            startService(new Intent(this, OverlayService.class));
+            if (!ensureOverlayPermission(false)) return;
+            startOverlayService(null);
             finish();
         });
         setContentView(layout);
+    }
+
+    private boolean ensureOverlayPermission(boolean forSchedule) {
+        if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) return true;
+        pendingSchedule = forSchedule;
+        pendingOverlay = !forSchedule;
+        Toast.makeText(this, "لطفاً مجوز نمایش روی برنامه‌ها را فعال کنید و بازگردید", Toast.LENGTH_LONG).show();
+        Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:" + getPackageName()));
+        startActivityForResult(intent, REQUEST_OVERLAY);
+        return false;
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_OVERLAY) return;
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "مجوز نمایش شناور فعال نشد", Toast.LENGTH_LONG).show();
+            pendingSchedule = pendingOverlay = false;
+            return;
+        }
+        if (pendingSchedule) schedule();
+        else if (pendingOverlay) {
+            startOverlayService(null);
+            finish();
+        }
+        pendingSchedule = pendingOverlay = false;
+    }
+
+    private void startOverlayService(Intent intent) {
+        Intent service = intent == null ? new Intent(this, OverlayService.class) : intent;
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+        else startService(service);
     }
 
     private EditText addField(String hint, String value, int inputType) {
@@ -70,6 +109,7 @@ public class MainActivity extends Activity {
     }
 
     private void schedule() {
+        if (!ensureOverlayPermission(true)) return;
         try {
             String value = timeInput.getText().toString().trim();
             SimpleDateFormat format = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
@@ -98,7 +138,7 @@ public class MainActivity extends Activity {
             intent.putExtra("target_ms", target.getTimeInMillis());
             intent.putExtra("count", count);
             intent.putExtra("interval_ms", interval);
-            startService(intent);
+            startOverlayService(intent);
             Toast.makeText(this, "زمان‌بندی ثبت شد", Toast.LENGTH_LONG).show();
             finish();
         } catch (Exception e) {
