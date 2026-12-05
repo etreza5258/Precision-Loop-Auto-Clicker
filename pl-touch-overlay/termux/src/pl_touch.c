@@ -4,6 +4,8 @@
 #include <linux/input.h>
 #include <linux/uinput.h>
 #include <signal.h>
+#include <sched.h>
+#include <sys/prctl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +32,7 @@ static int64_t monotonic_ns(void) {
 
 static int wait_until_ns(int64_t deadline) {
     if (deadline <= 0) return 0;
-    const int64_t spin_ns = 800000LL;
+    const int64_t spin_ns = 5000000LL;
     int64_t sleep_deadline = deadline - spin_ns;
     if (sleep_deadline > monotonic_ns()) {
         struct timespec t = {
@@ -144,7 +146,7 @@ int main(int argc, char **argv) {
     if (hold_us > 100) hold_us = 100;\n    if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 100) {
         fputs("ابعاد یا زمان لمس نامعتبر است\n", stderr); return 2;
     }
-    signal(SIGINT, stop_now);
+    (void)prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);\n    struct sched_param scheduling = { .sched_priority = 1 };\n    (void)sched_setscheduler(0, SCHED_FIFO, &scheduling);\n    signal(SIGINT, stop_now);
     signal(SIGTERM, stop_now);
     if (create_device()) { destroy_device(); return 1; }
     puts("READY");
