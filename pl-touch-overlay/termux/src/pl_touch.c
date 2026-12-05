@@ -14,7 +14,7 @@
 #include <unistd.h>
 
 static int ufd = -1;
-static int max_x = 539, max_y = 959, hold_us = 1000, interval_is_us = 0;
+static int max_x = 539, max_y = 959, hold_us = 500, interval_is_us = 0;
 static int64_t start_at_ns = 0;
 static volatile sig_atomic_t running = 1;
 static int64_t total_late_ns = 0, max_late_ns = 0;
@@ -69,8 +69,8 @@ static int tap(int x, int y) {
         emit(EV_ABS, ABS_MT_POSITION_X, x) ||
         emit(EV_ABS, ABS_MT_POSITION_Y, y) || sync_event()) return -1;
     if (hold_us > 0) {
-        struct timespec t = { hold_us / 1000000, (hold_us % 1000000) * 1000L };
-        while (nanosleep(&t, &t) && errno == EINTR && running) {}
+        int64_t release_at = monotonic_ns() + (int64_t)hold_us * 1000LL;
+        while (running && monotonic_ns() < release_at) {}
     }
     if (emit(EV_ABS, ABS_MT_TRACKING_ID, -1) ||
         emit(EV_KEY, BTN_TOUCH, 0) || sync_event()) return -1;
@@ -141,7 +141,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--interval-us")) interval_is_us = 1;
         else { fprintf(stderr, "گزینه نامعتبر: %s\n", argv[i]); return 2; }
     }
-    if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 1000000) {
+    if (hold_us > 500) hold_us = 500;\n    if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 500) {
         fputs("ابعاد یا زمان لمس نامعتبر است\n", stderr); return 2;
     }
     signal(SIGINT, stop_now);
