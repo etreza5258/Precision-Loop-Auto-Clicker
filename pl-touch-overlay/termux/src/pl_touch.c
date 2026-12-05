@@ -17,6 +17,8 @@ static int ufd = -1;
 static int max_x = 539, max_y = 959, hold_us = 1000, interval_is_us = 0;
 static int64_t start_at_ns = 0;
 static volatile sig_atomic_t running = 1;
+static int64_t total_late_ns = 0, max_late_ns = 0;
+static int timing_samples = 0;
 
 static void stop_now(int sig) { (void)sig; running = 0; }
 
@@ -28,12 +30,20 @@ static int64_t monotonic_ns(void) {
 
 static int wait_until_ns(int64_t deadline) {
     if (deadline <= 0) return 0;
-    struct timespec t = { (time_t)(deadline / 1000000000LL),
-                          (long)(deadline % 1000000000LL) };
-    int r;
-    do { r = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL); }
-    while (r == EINTR && running);
-    return r && r != EINTR ? -1 : 0;
+    const int64_t spin_ns = 800000LL;
+    int64_t sleep_deadline = deadline - spin_ns;
+    if (sleep_deadline > monotonic_ns()) {
+        struct timespec t = {
+            (time_t)(sleep_deadline / 1000000000LL),
+            (long)(sleep_deadline % 1000000000LL)
+        };
+        int r;
+        do { r = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL); }
+        while (r == EINTR && running);
+        if (r && r != EINTR) return -1;
+    }
+    while (running && monotonic_ns() < deadline) {}
+    return running ? 0 : -1;
 }
 
 static int emit(int type, int code, int value) {
@@ -68,7 +78,7 @@ static int tap(int x, int y) {
 }
 
 static int create_device(void) {
-    ufd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
+    ufd = open("/dev/uinput", O_WRONLY);
     if (ufd < 0) { perror("open /dev/uinput"); return -1; }
     if (ioctl(ufd, UI_SET_EVBIT, EV_SYN) < 0 ||
         ioctl(ufd, UI_SET_EVBIT, EV_KEY) < 0 ||
@@ -154,13 +164,30 @@ int main(int argc, char **argv) {
         int64_t first = start_at_ns ? start_at_ns : monotonic_ns();
         int ok = 1;
         for (int k = 0; k < count && running; k++) {
-            if (wait_until_ns(first + (int64_t)k * step_ns) || tap(x, y)) {
+            int64_t deadline = first + (int64_t)k * step_ns;
+            if (wait_until_ns(deadline)) {
+                if (running) perror("زمان‌بندی لمس");
+                ok = 0;
+                break;
+            }
+            int64_t late = monotonic_ns() - deadline;
+            if (late > 0) {
+                total_late_ns += late;
+                if (late > max_late_ns) max_late_ns = late;
+                timing_samples++;
+            }
+            if (tap(x, y)) {
                 perror("ارسال رویداد لمس");
                 ok = 0;
                 break;
             }
         }
-        if (ok) { printf("DONE %d %d %d\n", x, y, count); fflush(stdout); }
+        if (ok) {
+            int64_t avg_us = timing_samples ? total_late_ns / timing_samples / 1000LL : 0;
+            printf("DONE %d %d %d SEND_LATE_AVG_US=%lld SEND_LATE_MAX_US=%lld\n",
+                   x, y, count, (long long)avg_us, (long long)(max_late_ns / 1000LL));
+            fflush(stdout);
+        }
         start_at_ns = 0;
     }
     destroy_device();
