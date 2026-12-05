@@ -164,7 +164,7 @@ public class OverlayService extends Service {
             lock.acquire(Math.max(60000L, targetMs - System.currentTimeMillis() + 30000L));
             long remainingMs = Math.max(0L, targetMs - System.currentTimeMillis());
             long monotonicTarget = System.nanoTime() + remainingMs * 1000000L;
-            String cmd = "/data/local/tmp/pl-touch --width 540 --height 960 --hold-us 1000 --interval-us --start-at-ns "
+            String cmd = "/data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us --start-at-ns "
                 + monotonicTarget;
             process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
             activeProcess = process;
@@ -209,7 +209,7 @@ public class OverlayService extends Service {
         new Thread(() -> {
             Process p = null;
             try {
-                String cmd = "printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-ms 5";
+                String cmd = "printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100";
                 p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
                 activeProcess = p;
                 if (p.waitFor() != 0) throw new IOException("فرمان لمس اجرا نشد");
