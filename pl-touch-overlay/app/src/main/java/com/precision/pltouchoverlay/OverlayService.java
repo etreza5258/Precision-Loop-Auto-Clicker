@@ -113,11 +113,11 @@ public class OverlayService extends Service {
                     long totalSeconds = tenths / 10;
                     String time = String.format(java.util.Locale.US, "%02d:%02d.%d",
                         totalSeconds / 60, totalSeconds % 60, tenths % 10);
-                    button.setText("شروع تا\\n" + time);
+                    button.setText("شروع تا\n" + time);
                     button.setTextSize(10);
                     ui.postDelayed(this, 100);
                 } else {
-                    button.setText("در حال\\nاجرا");
+                    button.setText("در حال\nاجرا");
                     button.setTextSize(11);
                     ui.postDelayed(this, 250);
                 }
@@ -160,7 +160,7 @@ public class OverlayService extends Service {
                 if (countdownTask != null) ui.removeCallbacks(countdownTask);
                 countdownTask = null;
                 if (button != null) {
-                    button.setText("PL\\n270,480");
+                    button.setText("PL\n" + x + "," + y);
                     button.setTextSize(12);
                 }
             });
