@@ -6,12 +6,16 @@ import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.IOException;
 
 public class OverlayService extends Service {
@@ -20,6 +24,7 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams params;
     private float downX, downY;
     private int startX, startY;
+    private volatile boolean busy;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -31,7 +36,7 @@ public class OverlayService extends Service {
                 .createNotificationChannel(channel);
             android.app.Notification notification = new android.app.Notification.Builder(this, "pl_touch_overlay")
                 .setContentTitle("PL Touch فعال است")
-                .setContentText("دکمه شناور برای ارسال مختصات آماده است")
+                .setContentText("زمان‌بندی لمس و دکمه شناور آماده است")
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .setOngoing(true).build();
             startForeground(501, notification);
@@ -46,8 +51,7 @@ public class OverlayService extends Service {
         button.setBackgroundColor(0xDD1565C0);
         params = new WindowManager.LayoutParams(72, 72,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
         params.x = 24;
@@ -62,52 +66,92 @@ public class OverlayService extends Service {
             }
             if (e.getAction() == MotionEvent.ACTION_UP) {
                 float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
-                if (Math.abs(dx) + Math.abs(dy) < 12) sendCenterTap();
-                else {
-                    params.x = startX + (int) dx;
-                    params.y = startY + (int) dy;
-                    wm.updateViewLayout(button, params);
-                }
+                if (Math.abs(dx) + Math.abs(dy) < 12) sendImmediateTap();
+                else moveButton(dx, dy);
                 return true;
             }
             if (e.getAction() == MotionEvent.ACTION_MOVE) {
                 float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
-                if (Math.abs(dx) + Math.abs(dy) >= 12) {
-                    params.x = startX + (int) dx;
-                    params.y = startY + (int) dy;
-                    wm.updateViewLayout(button, params);
-                }
+                if (Math.abs(dx) + Math.abs(dy) >= 12) moveButton(dx, dy);
                 return true;
             }
             return false;
         });
     }
 
-    private void sendCenterTap() {
-        button.setText("...");
+    private void moveButton(float dx, float dy) {
+        params.x = startX + (int) dx;
+        params.y = startY + (int) dy;
+        wm.updateViewLayout(button, params);
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && intent.hasExtra("target_ms") && !busy) {
+            long targetMs = intent.getLongExtra("target_ms", 0);
+            int count = intent.getIntExtra("count", 1);
+            int intervalMs = intent.getIntExtra("interval_ms", 2);
+            new Thread(() -> runSchedule(targetMs, count, intervalMs), "PLTouchSchedule").start();
+        }
+        return START_STICKY;
+    }
+
+    private void runSchedule(long targetMs, int count, int intervalMs) {
+        busy = true;
+        PowerManager.WakeLock lock = null;
+        Process process = null;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PLTouch:Schedule");
+            lock.acquire(Math.max(60000L, targetMs - System.currentTimeMillis() + 30000L));
+
+            long remainingMs = Math.max(0L, targetMs - System.currentTimeMillis());
+            long monotonicTarget = System.nanoTime() + remainingMs * 1000000L;
+            String bin = "/data/data/com.termux/files/home/pl-touch/pl-touch/pl-touch";
+            String cmd = bin + " --width 540 --height 960 --hold-us 1000 --interval-us --start-at-ns "
+                + monotonicTarget;
+            process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+
+            BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
+            String ready = reader.readLine();
+            if (!"READY".equals(ready)) throw new IOException("ابزار uinput آماده نشد");
+
+            OutputStreamWriter writer = new OutputStreamWriter(process.getOutputStream());
+            writer.write("270 480 " + count + " " + (intervalMs * 1000) + "\nquit\n");
+            writer.flush();
+            if (process.waitFor() != 0) throw new IOException("اجرای ابزار با خطا متوقف شد");
+            notifyResult("اجرای " + count + " لمس تمام شد");
+        } catch (Exception e) {
+            notifyResult("خطا در زمان‌بندی لمس: " + e.getMessage());
+            if (process != null) process.destroy();
+        } finally {
+            if (lock != null && lock.isHeld()) lock.release();
+            busy = false;
+        }
+    }
+
+    private void sendImmediateTap() {
+        if (busy) return;
+        busy = true;
         new Thread(() -> {
-            boolean ok = false;
             Process p = null;
             try {
                 String bin = "/data/data/com.termux/files/home/pl-touch/pl-touch/pl-touch";
                 String cmd = "printf '270 480\\nquit\\n' | " + bin
                     + " --width 540 --height 960 --hold-ms 5";
                 p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
-                ok = p.waitFor() == 0;
-            } catch (Exception ignored) {
-            } finally {
-                if (p != null) {
-                    try { p.getInputStream().close(); } catch (IOException ignored) {}
-                    try { p.getErrorStream().close(); } catch (IOException ignored) {}
-                }
-            }
-            final boolean result = ok;
-            new android.os.Handler(getMainLooper()).post(() -> {
-                if (button != null) button.setText("PL\n270,480");
-                Toast.makeText(this, result ? "فرمان ارسال شد؛ لمس واقعی هنوز باید آزمایش شود"
-                    : "خطا: ابزار Root/مسیر Termux را بررسی کنید", Toast.LENGTH_LONG).show();
-            });
-        }).start();
+                if (p.waitFor() != 0) throw new IOException("فرمان لمس اجرا نشد");
+                notifyResult("فرمان لمس ارسال شد");
+            } catch (Exception e) {
+                notifyResult("خطا: ابزار Root/مسیر Termux را بررسی کنید");
+            } finally { busy = false; }
+        }, "PLTouchImmediate").start();
+    }
+
+    private void notifyResult(String message) {
+        new android.os.Handler(getMainLooper()).post(() -> {
+            if (button != null) button.setText("PL\n270,480");
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        });
     }
 
     @Override public void onDestroy() {
