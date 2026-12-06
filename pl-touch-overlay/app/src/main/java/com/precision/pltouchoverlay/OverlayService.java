@@ -18,6 +18,9 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 
 public class OverlayService extends Service {
     private WindowManager wm;
@@ -147,7 +150,8 @@ public class OverlayService extends Service {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PLTouch:Schedule");
             lock.acquire(Math.max(60000L, scheduledTargetMs - System.currentTimeMillis() + 30000L));
-            String cmd = "/data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us";
+            String localBinary = ensureNativeBinary();
+            String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch && chmod 755 /data/local/tmp/pl-touch && exec /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us";
             process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
             activeProcess = process;
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
@@ -182,6 +186,19 @@ public class OverlayService extends Service {
         }
     }
 
+    private String ensureNativeBinary() throws IOException {
+        File target = new File(getFilesDir(), "pl-touch");
+        try (InputStream in = getAssets().open("pl-touch");
+             FileOutputStream out = new FileOutputStream(target, false)) {
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+            out.getFD().sync();
+        }
+        target.setExecutable(true, false);
+        return target.getAbsolutePath();
+    }
+
     private void sendScheduledCommand() {
         if (!busy || cancelled || commandSent || !nativeReady || scheduleWriter == null) return;
         commandSent = true;
@@ -214,7 +231,8 @@ public class OverlayService extends Service {
         new Thread(() -> {
             Process p = null;
             try {
-                String cmd = "printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100";
+                String localBinary = ensureNativeBinary();
+                String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch && chmod 755 /data/local/tmp/pl-touch && printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100";
                 p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
                 activeProcess = p;
                 if (p.waitFor() != 0) throw new IOException("فرمان لمس اجرا نشد");
