@@ -100,9 +100,9 @@ static int create_device(void) {
         perror("configure uinput"); return -1;
     }
 #ifdef UI_SET_PROPBIT
-#ifdef INPUT_PROP_DIRECT
-    (void)ioctl(ufd, UI_SET_PROPBIT, INPUT_PROP_DIRECT);
-#endif
+    if (ioctl(ufd, UI_SET_PROPBIT, INPUT_PROP_DIRECT) < 0) {
+        perror("set direct touchscreen property"); return -1;
+    }
 #endif
     struct uinput_user_dev dev;
     memset(&dev, 0, sizeof(dev));
