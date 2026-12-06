@@ -159,11 +159,14 @@ int main(int argc, char **argv) {
         int x, y, count = 1, interval = 0;
         int64_t command_deadline = 0;
         int fields;
-        if (!strncmp(line, "AT ", 3))
+        if (!strncmp(line, "AT ", 3)) {
+            long long parsed_deadline = 0;
             fields = sscanf(line, "AT %lld %d %d %d %d",
-                (long long *)&command_deadline, &x, &y, &count, &interval);
-        else
+                &parsed_deadline, &x, &y, &count, &interval);
+            command_deadline = (int64_t)parsed_deadline;
+        } else {
             fields = sscanf(line, "%d %d %d %d", &x, &y, &count, &interval);
+        }
         if (fields < 2 || (!strncmp(line, "AT ", 3) && fields != 5)) {
             puts("فرمت: X Y [COUNT] [INTERVAL] یا AT NS X Y COUNT INTERVAL");
             continue;
