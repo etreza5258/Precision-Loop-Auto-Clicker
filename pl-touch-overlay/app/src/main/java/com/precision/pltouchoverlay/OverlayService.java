@@ -154,7 +154,7 @@ public class OverlayService extends Service {
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PLTouch:Schedule");
             lock.acquire(Math.max(60000L, scheduledTargetMs - System.currentTimeMillis() + 30000L));
             String localBinary = ensureNativeBinary();
-            String cmd = "exec 2>&1; cp '" + localBinary + "' /data/local/tmp/pl-touch.new && chmod 755 /data/local/tmp/pl-touch.new && mv -f /data/local/tmp/pl-touch.new /data/local/tmp/pl-touch && exec /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 5000 --interval-us";
+            String cmd = "exec 2>&1; cp '" + localBinary + "' /data/local/tmp/pl-touch.new && chmod 755 /data/local/tmp/pl-touch.new && mv -f /data/local/tmp/pl-touch.new /data/local/tmp/pl-touch && exec /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us";
             process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
             activeProcess = process;
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
@@ -255,7 +255,7 @@ public class OverlayService extends Service {
             Process p = null;
             try {
                 String localBinary = ensureNativeBinary();
-                String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch.new && chmod 755 /data/local/tmp/pl-touch.new && mv -f /data/local/tmp/pl-touch.new /data/local/tmp/pl-touch && printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 5000 2>&1";
+                String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch.new && chmod 755 /data/local/tmp/pl-touch.new && mv -f /data/local/tmp/pl-touch.new /data/local/tmp/pl-touch && printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 2>&1";
                 p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
                 activeProcess = p;
                 if (p.waitFor() != 0) throw new IOException("فرمان لمس اجرا نشد");
