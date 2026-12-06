@@ -2,15 +2,21 @@ package com.precision.pltouchoverlay;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.text.Editable;
+import android.graphics.Typeface;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.text.ParsePosition;
@@ -21,46 +27,103 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_OVERLAY = 41;
+    private static final String PREFS = "pl_touch_settings";
     private LinearLayout layout;
     private EditText timeInput, countInput, intervalInput;
-    private boolean pendingSchedule, pendingOverlay;
+    private SharedPreferences prefs;
+    private boolean pendingSchedule, pendingOverlay, restoring;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        ScrollView scroll = new ScrollView(this);
         layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(28, 28, 28, 24);
+        layout.setPadding(28, 24, 28, 28);
+        scroll.addView(layout);
 
         TextView title = new TextView(this);
         title.setText("PL Touch — زمان‌بندی لمس");
-        title.setTextSize(21);
+        title.setTextSize(25);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setGravity(Gravity.CENTER);
+        title.setPadding(0, 8, 0, 18);
         layout.addView(title);
 
         TextView info = new TextView(this);
-        info.setText("برای نمایش دکمه شناور، مجوز «نمایش روی برنامه‌ها» لازم است. دکمه را بکشید و روی محل دلخواه بگذارید. برای شمارش معکوس، زمان هدف را وارد و «ثبت زمان‌بندی» را بزنید؛ شمارش روی دکمه شناور نمایش داده می‌شود.");
-        info.setTextSize(14);
-        info.setPadding(0, 18, 0, 18);
+        info.setText("دکمه شناور را روی محل دلخواه بگذارید. در شمارش معکوس هم می‌توانید آن را جابه‌جا کنید؛ محل لمس در لحظه شروع ثبت می‌شود. قالب زمان: HH:mm:ss.SSS");
+        info.setTextSize(16);
+        info.setPadding(0, 8, 0, 18);
         layout.addView(info);
 
-        timeInput = addField("زمان هدف", "10:44:55.800", InputType.TYPE_CLASS_TEXT);
-        countInput = addField("تعداد لمس", "10", InputType.TYPE_CLASS_NUMBER);
-        intervalInput = addField("فاصله بین شروع لمس‌ها (ms)", "2", InputType.TYPE_CLASS_NUMBER);
+        timeInput = addField("زمان هدف (HH:mm:ss.SSS)", "10:44:55.800", InputType.TYPE_CLASS_TEXT, 22);
+        timeInput.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        timeInput.setGravity(Gravity.CENTER);
+        timeInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
+        countInput = addField("تعداد لمس", "10", InputType.TYPE_CLASS_NUMBER, 20);
+        intervalInput = addField("فاصله بین شروع لمس‌ها (میلی‌ثانیه)", "2", InputType.TYPE_CLASS_NUMBER, 20);
+
+        restoring = true;
+        timeInput.setText(prefs.getString("time", "10:44:55.800"));
+        countInput.setText(prefs.getString("count", "10"));
+        intervalInput.setText(prefs.getString("interval", "2"));
+        restoring = false;
+        TextWatcher saver = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { saveSettings(); }
+            @Override public void afterTextChanged(Editable s) {}
+        };
+        timeInput.addTextChangedListener(saver);
+        countInput.addTextChangedListener(saver);
+        intervalInput.addTextChangedListener(saver);
 
         Button schedule = new Button(this);
         schedule.setText("ثبت و اجرای زمان‌بندی");
+        schedule.setTextSize(18);
         layout.addView(schedule);
         schedule.setOnClickListener(v -> schedule());
 
         Button now = new Button(this);
         now.setText("نمایش دکمه شناور");
+        now.setTextSize(18);
         layout.addView(now);
         now.setOnClickListener(v -> {
             if (!ensureOverlayPermission(false)) return;
             startOverlayService(null);
             finish();
         });
-        setContentView(layout);
+        setContentView(scroll);
+    }
+
+    private EditText addField(String label, String value, int inputType, float size) {
+        TextView caption = new TextView(this);
+        caption.setText(label);
+        caption.setTextSize(17);
+        caption.setTypeface(Typeface.DEFAULT_BOLD);
+        caption.setPadding(2, 12, 2, 2);
+        layout.addView(caption);
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setText(value);
+        e.setHint(label);
+        e.setTextSize(size);
+        e.setInputType(inputType);
+        e.setPadding(12, 10, 12, 10);
+        e.setMinHeight(58);
+        layout.addView(e);
+        return e;
+    }
+
+    private void saveSettings() {
+        if (restoring || prefs == null || timeInput == null) return;
+        prefs.edit().putString("time", timeInput.getText().toString())
+            .putString("count", countInput.getText().toString())
+            .putString("interval", intervalInput.getText().toString()).apply();
+    }
+
+    @Override protected void onPause() {
+        saveSettings();
+        super.onPause();
     }
 
     private boolean ensureOverlayPermission(boolean forSchedule) {
@@ -96,18 +159,6 @@ public class MainActivity extends Activity {
         else startService(service);
     }
 
-    private EditText addField(String hint, String value, int inputType) {
-        EditText e = new EditText(this);
-        e.setSingleLine(true);
-        e.setText(value);
-        e.setHint(hint);
-        e.setTextSize(16);
-        e.setInputType(inputType);
-        e.setPadding(8, 8, 8, 8);
-        layout.addView(e);
-        return e;
-    }
-
     private void schedule() {
         if (!ensureOverlayPermission(true)) return;
         try {
@@ -118,7 +169,6 @@ public class MainActivity extends Activity {
             Date parsed = format.parse(value, pos);
             if (parsed == null || pos.getIndex() != value.length())
                 throw new IllegalArgumentException("فرمت زمان نادرست است");
-
             Calendar parts = Calendar.getInstance();
             parts.setTime(parsed);
             Calendar target = Calendar.getInstance();
@@ -128,12 +178,11 @@ public class MainActivity extends Activity {
             target.set(Calendar.MILLISECOND, parts.get(Calendar.MILLISECOND));
             if (target.getTimeInMillis() <= System.currentTimeMillis())
                 target.add(Calendar.DAY_OF_YEAR, 1);
-
             int count = Integer.parseInt(countInput.getText().toString().trim());
             int interval = Integer.parseInt(intervalInput.getText().toString().trim());
             if (count < 1 || count > 10000 || interval < 1 || interval > 1000)
                 throw new IllegalArgumentException("تعداد یا فاصله نامعتبر است");
-
+            saveSettings();
             Intent intent = new Intent(this, OverlayService.class);
             intent.putExtra("target_ms", target.getTimeInMillis());
             intent.putExtra("count", count);
