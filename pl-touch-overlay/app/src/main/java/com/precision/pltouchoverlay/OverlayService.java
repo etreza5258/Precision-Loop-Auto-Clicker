@@ -129,11 +129,11 @@ public class OverlayService extends Service {
             @Override public void run() {
                 if (button == null || !busy || cancelled || commandSent) return;
                 long left = targetMs - System.currentTimeMillis();
-                if (left > 15) {
+                if (left > 2) {
                     long tenths = (left + 99) / 100;
                     button.setText(String.format(java.util.Locale.US, "%02d:%02d.%d\\nجابجایی آزاد",
                         (tenths / 10) / 60, (tenths / 10) % 60, tenths % 10));
-                    ui.postDelayed(this, left > 1000 ? 100 : 2);
+                    ui.postDelayed(this, left > 1000 ? 100 : 1);
                 } else if (nativeReady) {
                     button.setText("در حال\\nارسال لمس");
                     sendScheduledCommand();
@@ -153,12 +153,12 @@ public class OverlayService extends Service {
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PLTouch:Schedule");
             lock.acquire(Math.max(60000L, scheduledTargetMs - System.currentTimeMillis() + 30000L));
             String localBinary = ensureNativeBinary();
-            String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch && chmod 755 /data/local/tmp/pl-touch && exec /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us";
+            String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch && chmod 755 /data/local/tmp/pl-touch && exec /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us 2>&1";
             process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
             activeProcess = process;
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
             String ready = reader.readLine();
-            if (!"READY".equals(ready)) throw new IOException("دستگاه لمسی مجازی آماده نشد");
+            if (!"READY".equals(ready)) throw new IOException(ready == null ? "فرمان su اجرا نشد یا برنامه لمسی بسته شد" : ready);
             if (cancelled) throw new IOException("STOPPED");
             scheduleWriter = new OutputStreamWriter(process.getOutputStream());
             long remainingMs = scheduledTargetMs - System.currentTimeMillis();
@@ -234,7 +234,7 @@ public class OverlayService extends Service {
             Process p = null;
             try {
                 String localBinary = ensureNativeBinary();
-                String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch && chmod 755 /data/local/tmp/pl-touch && printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100";
+                String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch && chmod 755 /data/local/tmp/pl-touch && printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 2>&1";
                 p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
                 activeProcess = p;
                 if (p.waitFor() != 0) throw new IOException("فرمان لمس اجرا نشد");
