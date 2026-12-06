@@ -167,6 +167,7 @@ int main(int argc, char **argv) {
     while (running && fgets(line, sizeof(line), stdin)) {
         if (!strncmp(line, "quit", 4) || !strncmp(line, "exit", 4)) break;
         if (!strncmp(line, "help", 4)) { help(); continue; }
+        int one_shot = !strncmp(line, "AT ", 3);
         int x, y, count = 1, interval = 0;
         int64_t command_deadline = 0;
         int fields;
@@ -214,6 +215,7 @@ int main(int argc, char **argv) {
             fflush(stdout);
         }
         if (!ok) { destroy_device(); return 1; }
+        if (one_shot) break;
         start_at_ns = 0;
     }
     destroy_device();
