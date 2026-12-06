@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 static int ufd = -1;
-static int max_x = 539, max_y = 959, hold_us = 100, interval_is_us = 0;
+static int max_x = 539, max_y = 959, hold_us = 5000, interval_is_us = 0;
 static int64_t start_at_ns = 0;
 static volatile sig_atomic_t running = 1;
 static int64_t total_late_ns = 0, max_late_ns = 0;
@@ -150,8 +150,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--interval-us")) interval_is_us = 1;
         else { fprintf(stderr, "گزینه نامعتبر: %s\n", argv[i]); return 2; }
     }
-    if (hold_us > 100) hold_us = 100;
-    if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 100) {
+    if (hold_us > 10000) hold_us = 10000;
+    if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 10000) {
         fputs("ابعاد یا زمان لمس نامعتبر است\n", stderr); return 2;
     }
     (void)prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
