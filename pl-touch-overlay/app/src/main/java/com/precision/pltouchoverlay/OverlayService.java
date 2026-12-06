@@ -138,7 +138,8 @@ public class OverlayService extends Service {
                     button.setText("در حال\\nارسال لمس");
                     sendScheduledCommand();
                 } else {
-                    ui.postDelayed(this, 1);
+                    button.setText("آماده‌سازی روت...");
+                    ui.postDelayed(this, 50);
                 }
             }
         };
@@ -153,12 +154,15 @@ public class OverlayService extends Service {
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PLTouch:Schedule");
             lock.acquire(Math.max(60000L, scheduledTargetMs - System.currentTimeMillis() + 30000L));
             String localBinary = ensureNativeBinary();
-            String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch && chmod 755 /data/local/tmp/pl-touch && exec /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us 2>&1";
+            String cmd = "exec 2>&1; cp '" + localBinary + "' /data/local/tmp/pl-touch && chmod 755 /data/local/tmp/pl-touch && exec /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us";
             process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
             activeProcess = process;
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
             String ready = reader.readLine();
-            if (!"READY".equals(ready)) throw new IOException(ready == null ? "فرمان su اجرا نشد یا برنامه لمسی بسته شد" : ready);
+            if (!"READY".equals(ready)) {
+                int exitCode = process.waitFor();
+                throw new IOException((ready == null ? "خروجی خالی" : ready) + " (کد خروج: " + exitCode + ")");
+            }
             if (cancelled) throw new IOException("STOPPED");
             scheduleWriter = new OutputStreamWriter(process.getOutputStream());
             long remainingMs = scheduledTargetMs - System.currentTimeMillis();
