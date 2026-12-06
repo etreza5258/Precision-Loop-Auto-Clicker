@@ -13,23 +13,20 @@ import android.text.TextWatcher;
 import android.text.Editable;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.text.ParsePosition;
-import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.Date;
-import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_OVERLAY = 41;
     private static final String PREFS = "pl_touch_settings";
     private LinearLayout layout;
-    private EditText timeInput, countInput, intervalInput;
+    private EditText hourInput, minuteInput, secondInput, milliInput, countInput, intervalInput;
     private SharedPreferences prefs;
     private boolean pendingSchedule, pendingOverlay, restoring;
 
@@ -51,64 +48,60 @@ public class MainActivity extends Activity {
         layout.addView(title);
 
         TextView info = new TextView(this);
-        info.setText("دکمه شناور را روی محل دلخواه بگذارید. در شمارش معکوس هم می‌توانید آن را جابه‌جا کنید؛ محل لمس در لحظه شروع ثبت می‌شود. قالب زمان: HH:mm:ss.SSS");
-        info.setTextSize(16);
+        info.setText("زمان را در چهار کادر عددی وارد کنید. جداکننده‌ها ثابت هستند. دکمه شناور را تا لحظه اجرا می‌توانید جابه‌جا کنید.");
+        info.setTextSize(17);
         info.setPadding(0, 8, 0, 18);
         layout.addView(info);
 
-        timeInput = addField("زمان هدف (HH:mm:ss.SSS)", "10:44:55.800", InputType.TYPE_CLASS_TEXT, 22);
-        timeInput.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        timeInput.setGravity(Gravity.CENTER);
-        timeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        timeInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
-        timeInput.addTextChangedListener(new TextWatcher() {
-            private boolean fixing;
-            private int cursor;
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-                cursor = Math.max(0, Math.min(timeInput.getSelectionStart(), s.length()));
-            }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable e) {
-                if (fixing) return;
-                String raw = e.toString();
-                StringBuilder digits = new StringBuilder();
-                for (int i = 0; i < raw.length(); i++) {
-                    char ch = raw.charAt(i);
-                    if (ch >= '0' && ch <= '9') digits.append(ch);
-                }
-                if (digits.length() > 9) digits.setLength(9);
-                int digitsBefore = 0;
-                for (int i = 0; i < Math.min(cursor, raw.length()); i++)
-                    if (raw.charAt(i) >= '0' && raw.charAt(i) <= '9') digitsBefore++;
-                while (digits.length() < 9) digits.append('0');
-                String d = digits.toString();
-                String formatted = d.substring(0,2) + ":" + d.substring(2,4) + ":" +
-                    d.substring(4,6) + "." + d.substring(6,9);
-                if (!formatted.equals(raw)) {
-                    fixing = true;
-                    timeInput.setText(formatted);
-                    int pos = digitsBefore;
-                    int[] slots = {0,1,3,4,6,7,9,10,11};
-                    timeInput.setSelection(pos >= 9 ? 12 : slots[Math.max(0,pos)]);
-                    fixing = false;
-                }
-                saveSettings();
-            }
-        });
-        countInput = addField("تعداد لمس", "10", InputType.TYPE_CLASS_NUMBER, 20);
-        intervalInput = addField("فاصله بین شروع لمس‌ها (میلی‌ثانیه)", "2", InputType.TYPE_CLASS_NUMBER, 20);
+        TextView timeLabel = new TextView(this);
+        timeLabel.setText("زمان هدف");
+        timeLabel.setTextSize(18);
+        timeLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        timeLabel.setPadding(2, 12, 2, 6);
+        layout.addView(timeLabel);
+
+        LinearLayout timeRow = new LinearLayout(this);
+        timeRow.setOrientation(LinearLayout.HORIZONTAL);
+        timeRow.setGravity(Gravity.CENTER);
+        hourInput = timePart(timeRow, "HH", 2, 1);
+        addSeparator(timeRow, ":");
+        minuteInput = timePart(timeRow, "MM", 2, 1);
+        addSeparator(timeRow, ":");
+        secondInput = timePart(timeRow, "SS", 2, 1);
+        addSeparator(timeRow, ".");
+        milliInput = timePart(timeRow, "mmm", 3, 1.4f);
+        layout.addView(timeRow);
+
+        countInput = addField("تعداد لمس", "10", 20);
+        intervalInput = addField("فاصله بین لمس‌ها (میلی‌ثانیه)", "2", 20);
 
         restoring = true;
-        timeInput.setText(prefs.getString("time", "10:44:55.800"));
+        String saved = prefs.getString("time", "10:44:55.800");
+        String[] parts = saved.split("[:.]", -1);
+        if (parts.length == 4) {
+            hourInput.setText(parts[0]);
+            minuteInput.setText(parts[1]);
+            secondInput.setText(parts[2]);
+            milliInput.setText(parts[3]);
+        } else {
+            hourInput.setText("10");
+            minuteInput.setText("44");
+            secondInput.setText("55");
+            milliInput.setText("800");
+        }
         countInput.setText(prefs.getString("count", "10"));
         intervalInput.setText(prefs.getString("interval", "2"));
         restoring = false;
+
         TextWatcher saver = new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { saveSettings(); }
             @Override public void afterTextChanged(Editable s) {}
         };
-        timeInput.addTextChangedListener(saver);
+        hourInput.addTextChangedListener(saver);
+        minuteInput.addTextChangedListener(saver);
+        secondInput.addTextChangedListener(saver);
+        milliInput.addTextChangedListener(saver);
         countInput.addTextChangedListener(saver);
         intervalInput.addTextChangedListener(saver);
 
@@ -130,10 +123,35 @@ public class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    private EditText addField(String label, String value, int inputType, float size) {
+    private EditText timePart(LinearLayout row, String hint, int max, float weight) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setHint(hint);
+        e.setTextSize(21);
+        e.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        e.setGravity(Gravity.CENTER);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
+        e.setPadding(2, 8, 2, 8);
+        e.setMinHeight(58);
+        row.addView(e, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight));
+        return e;
+    }
+
+    private void addSeparator(LinearLayout row, String value) {
+        TextView separator = new TextView(this);
+        separator.setText(value);
+        separator.setTextSize(23);
+        separator.setTypeface(Typeface.DEFAULT_BOLD);
+        separator.setGravity(Gravity.CENTER);
+        row.addView(separator, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private EditText addField(String label, String value, float size) {
         TextView caption = new TextView(this);
         caption.setText(label);
-        caption.setTextSize(17);
+        caption.setTextSize(18);
         caption.setTypeface(Typeface.DEFAULT_BOLD);
         caption.setPadding(2, 12, 2, 2);
         layout.addView(caption);
@@ -142,16 +160,23 @@ public class MainActivity extends Activity {
         e.setText(value);
         e.setHint(label);
         e.setTextSize(size);
-        e.setInputType(inputType);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setPadding(12, 10, 12, 10);
         e.setMinHeight(58);
         layout.addView(e);
         return e;
     }
 
+    private String timeValue() {
+        return hourInput.getText().toString() + ":" +
+            minuteInput.getText().toString() + ":" +
+            secondInput.getText().toString() + "." +
+            milliInput.getText().toString();
+    }
+
     private void saveSettings() {
-        if (restoring || prefs == null || timeInput == null) return;
-        prefs.edit().putString("time", timeInput.getText().toString())
+        if (restoring || prefs == null || hourInput == null || countInput == null) return;
+        prefs.edit().putString("time", timeValue())
             .putString("count", countInput.getText().toString())
             .putString("interval", intervalInput.getText().toString()).apply();
     }
@@ -197,26 +222,24 @@ public class MainActivity extends Activity {
     private void schedule() {
         if (!ensureOverlayPermission(true)) return;
         try {
-            String value = timeInput.getText().toString().trim();
-            SimpleDateFormat format = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
-            format.setLenient(false);
-            ParsePosition pos = new ParsePosition(0);
-            Date parsed = format.parse(value, pos);
-            if (parsed == null || pos.getIndex() != value.length())
-                throw new IllegalArgumentException("فرمت زمان نادرست است");
-            Calendar parts = Calendar.getInstance();
-            parts.setTime(parsed);
+            int hour = Integer.parseInt(hourInput.getText().toString());
+            int minute = Integer.parseInt(minuteInput.getText().toString());
+            int second = Integer.parseInt(secondInput.getText().toString());
+            int milli = Integer.parseInt(milliInput.getText().toString());
+            if (hour < 0 || hour > 23 || minute < 0 || minute > 59 ||
+                second < 0 || second > 59 || milli < 0 || milli > 999)
+                throw new IllegalArgumentException();
             Calendar target = Calendar.getInstance();
-            target.set(Calendar.HOUR_OF_DAY, parts.get(Calendar.HOUR_OF_DAY));
-            target.set(Calendar.MINUTE, parts.get(Calendar.MINUTE));
-            target.set(Calendar.SECOND, parts.get(Calendar.SECOND));
-            target.set(Calendar.MILLISECOND, parts.get(Calendar.MILLISECOND));
+            target.set(Calendar.HOUR_OF_DAY, hour);
+            target.set(Calendar.MINUTE, minute);
+            target.set(Calendar.SECOND, second);
+            target.set(Calendar.MILLISECOND, milli);
             if (target.getTimeInMillis() <= System.currentTimeMillis())
                 target.add(Calendar.DAY_OF_YEAR, 1);
             int count = Integer.parseInt(countInput.getText().toString().trim());
             int interval = Integer.parseInt(intervalInput.getText().toString().trim());
             if (count < 1 || count > 10000 || interval < 1 || interval > 1000)
-                throw new IllegalArgumentException("تعداد یا فاصله نامعتبر است");
+                throw new IllegalArgumentException();
             saveSettings();
             Intent intent = new Intent(this, OverlayService.class);
             intent.putExtra("target_ms", target.getTimeInMillis());
@@ -226,7 +249,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "زمان‌بندی ثبت شد", Toast.LENGTH_LONG).show();
             finish();
         } catch (Exception e) {
-            Toast.makeText(this, "ورودی نامعتبر است؛ قالب زمان HH:mm:ss.SSS باشد", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "ساعت را کامل وارد کنید؛ ساعت ۰۰ تا ۲۳، دقیقه و ثانیه ۰۰ تا ۵۹، میلی‌ثانیه ۰۰۰ تا ۹۹۹", Toast.LENGTH_LONG).show();
         }
     }
 }
