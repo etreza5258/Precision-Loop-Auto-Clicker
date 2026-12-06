@@ -164,6 +164,18 @@ public class OverlayService extends Service {
                 throw new IOException((ready == null ? "خروجی خالی" : ready) + " (کد خروج: " + exitCode + ")");
             }
             if (cancelled) throw new IOException("STOPPED");
+            StringBuilder nativeOutput = new StringBuilder();
+            Thread outputReader = new Thread(() -> {
+                try {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        synchronized (nativeOutput) {
+                            if (nativeOutput.length() < 1200) nativeOutput.append(line).append(" | ");
+                        }
+                    }
+                } catch (IOException ignored) {}
+            }, "PLTouchOutput");
+            outputReader.start();
             scheduleWriter = new OutputStreamWriter(process.getOutputStream());
             long remainingMs = scheduledTargetMs - System.currentTimeMillis();
             scheduledDeadlineNs = System.nanoTime() + Math.max(0L, remainingMs) * 1000000L;
@@ -172,8 +184,13 @@ public class OverlayService extends Service {
                 if (busy && !cancelled && scheduledTargetMs <= System.currentTimeMillis()) sendScheduledCommand();
             });
             int result = process.waitFor();
+            outputReader.join(1000);
             if (cancelled) return;
-            if (result != 0) throw new IOException("اجرای ورودی لمسی خطا داد");
+            if (result != 0) {
+                String detail;
+                synchronized (nativeOutput) { detail = nativeOutput.toString().trim(); }
+                throw new IOException("کد خروج " + result + (detail.isEmpty() ? "" : "؛ " + detail));
+            }
             notifyResult(scheduledCount + " لمس مجازی انجام شد");
         } catch (Exception e) {
             if (!cancelled) notifyResult("خطا: " + e.getMessage());
