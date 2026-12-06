@@ -157,13 +157,22 @@ int main(int argc, char **argv) {
         if (!strncmp(line, "quit", 4) || !strncmp(line, "exit", 4)) break;
         if (!strncmp(line, "help", 4)) { help(); continue; }
         int x, y, count = 1, interval = 0;
-        int fields = sscanf(line, "%d %d %d %d", &x, &y, &count, &interval);
-        if (fields < 2) { puts("فرمت: X Y [COUNT] [INTERVAL]"); continue; }
+        int64_t command_deadline = 0;
+        int fields;
+        if (!strncmp(line, "AT ", 3))
+            fields = sscanf(line, "AT %lld %d %d %d %d",
+                (long long *)&command_deadline, &x, &y, &count, &interval);
+        else
+            fields = sscanf(line, "%d %d %d %d", &x, &y, &count, &interval);
+        if (fields < 2 || (!strncmp(line, "AT ", 3) && fields != 5)) {
+            puts("فرمت: X Y [COUNT] [INTERVAL] یا AT NS X Y COUNT INTERVAL");
+            continue;
+        }
         if (count < 1 || count > 10000 || interval < 0 || interval > 60000000) {
             puts("تعداد یا فاصله نامعتبر است"); continue;
         }
         int64_t step_ns = (int64_t)interval * (interval_is_us ? 1000LL : 1000000LL);
-        int64_t first = start_at_ns ? start_at_ns : monotonic_ns();
+        int64_t first = command_deadline ? command_deadline : (start_at_ns ? start_at_ns : monotonic_ns());
         int ok = 1;
         for (int k = 0; k < count && running; k++) {
             int64_t deadline = first + (int64_t)k * step_ns;
