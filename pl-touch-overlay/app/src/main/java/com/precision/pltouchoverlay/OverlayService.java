@@ -25,8 +25,11 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams params, stopParams;
     private float downX, downY;
     private int startX, startY;
-    private volatile boolean busy, cancelled;
+    private volatile boolean busy, cancelled, nativeReady, commandSent;
     private volatile Process activeProcess;
+    private volatile OutputStreamWriter scheduleWriter;
+    private long scheduledTargetMs, scheduledDeadlineNs;
+    private int scheduledCount, scheduledIntervalMs;
     private final Handler ui = new Handler();
     private Runnable countdownTask;
 
@@ -39,8 +42,7 @@ public class OverlayService extends Service {
             ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE))
                 .createNotificationChannel(channel);
             android.app.Notification notification = new android.app.Notification.Builder(this, "pl_touch_overlay")
-                .setContentTitle("PL Touch فعال است")
-                .setContentText("ورودی لمسی مجازی آماده است")
+                .setContentTitle("PL Touch فعال است").setContentText("ورودی لمسی مجازی آماده است")
                 .setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).build();
             startForeground(501, notification);
         }
@@ -51,8 +53,7 @@ public class OverlayService extends Service {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.x = 24;
-        params.y = 220;
+        params.x = 24; params.y = 220;
         wm.addView(button, params);
 
         stopButton = makeButton("توقف", 0xEEB71C1C);
@@ -61,8 +62,7 @@ public class OverlayService extends Service {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
         stopParams.gravity = Gravity.BOTTOM | Gravity.RIGHT;
-        stopParams.x = 18;
-        stopParams.y = 70;
+        stopParams.x = 18; stopParams.y = 70;
         wm.addView(stopButton, stopParams);
         stopButton.setOnClickListener(v -> stopNow());
 
@@ -74,8 +74,8 @@ public class OverlayService extends Service {
             }
             if (e.getAction() == MotionEvent.ACTION_UP) {
                 float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
-                if (Math.abs(dx) + Math.abs(dy) < 12) sendImmediateTap();
-                else moveButton(dx, dy);
+                if (Math.abs(dx) + Math.abs(dy) < 12 && !busy) sendImmediateTap();
+                else if (Math.abs(dx) + Math.abs(dy) >= 12) moveButton(dx, dy);
                 return true;
             }
             if (e.getAction() == MotionEvent.ACTION_MOVE) {
@@ -89,11 +89,8 @@ public class OverlayService extends Service {
 
     private TextView makeButton(String text, int color) {
         TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextColor(Color.WHITE);
-        view.setTextSize(12);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
-        view.setGravity(Gravity.CENTER);
+        view.setText(text); view.setTextColor(Color.WHITE); view.setTextSize(12);
+        view.setTypeface(Typeface.DEFAULT_BOLD); view.setGravity(Gravity.CENTER);
         view.setBackgroundColor(color);
         return view;
     }
@@ -101,7 +98,7 @@ public class OverlayService extends Service {
     private void moveButton(float dx, float dy) {
         params.x = Math.max(0, Math.min(468, startX + (int) dx));
         params.y = Math.max(0, Math.min(888, startY + (int) dy));
-        wm.updateViewLayout(button, params);
+        try { wm.updateViewLayout(button, params); } catch (Exception ignored) {}
     }
 
     private int[] targetPoint() {
@@ -111,25 +108,14 @@ public class OverlayService extends Service {
             Math.max(0, Math.min(959, location[1] + button.getHeight() / 2))};
     }
 
-    private void setTargetPassThrough(boolean enabled) {
-        if (button == null || wm == null) return;
-        if (enabled) params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        else params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        try { wm.updateViewLayout(button, params); } catch (Exception ignored) {}
-    }
-
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && intent.hasExtra("target_ms") && !busy) {
-            long targetMs = intent.getLongExtra("target_ms", 0);
-            int count = intent.getIntExtra("count", 1);
-            int intervalMs = intent.getIntExtra("interval_ms", 2);
-            int[] point = targetPoint();
-            busy = true;
-            cancelled = false;
-            setTargetPassThrough(true);
-            showCountdown(targetMs);
-            new Thread(() -> runSchedule(targetMs, count, intervalMs, point[0], point[1]),
-                "PLTouchSchedule").start();
+            scheduledTargetMs = intent.getLongExtra("target_ms", 0);
+            scheduledCount = intent.getIntExtra("count", 1);
+            scheduledIntervalMs = intent.getIntExtra("interval_ms", 2);
+            busy = true; cancelled = false; nativeReady = false; commandSent = false;
+            showCountdown(scheduledTargetMs);
+            new Thread(this::prepareSchedule, "PLTouchPrepare").start();
         }
         return START_STICKY;
     }
@@ -138,73 +124,92 @@ public class OverlayService extends Service {
         if (countdownTask != null) ui.removeCallbacks(countdownTask);
         countdownTask = new Runnable() {
             @Override public void run() {
-                if (button == null || !busy || cancelled) return;
+                if (button == null || !busy || cancelled || commandSent) return;
                 long left = targetMs - System.currentTimeMillis();
                 if (left > 0) {
                     long tenths = (left + 99) / 100;
-                    long seconds = tenths / 10;
-                    button.setText(String.format(java.util.Locale.US, "شروع تا\n%02d:%02d.%d",
-                        seconds / 60, seconds % 60, tenths % 10));
-                    ui.postDelayed(this, 100);
+                    button.setText(String.format(java.util.Locale.US, "%02d:%02d.%d\nجابجایی آزاد",
+                        (tenths / 10) / 60, (tenths / 10) % 60, tenths % 10));
+                    ui.postDelayed(this, left > 1000 ? 100 : 10);
                 } else {
-                    button.setText("در حال\nلمس");
-                    ui.postDelayed(this, 200);
+                    button.setText("در حال\nارسال لمس");
+                    sendScheduledCommand();
                 }
             }
         };
         ui.post(countdownTask);
     }
 
-    private void runSchedule(long targetMs, int count, int intervalMs, int x, int y) {
+    private void prepareSchedule() {
         PowerManager.WakeLock lock = null;
         Process process = null;
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PLTouch:Schedule");
-            lock.acquire(Math.max(60000L, targetMs - System.currentTimeMillis() + 30000L));
-            long remainingMs = Math.max(0L, targetMs - System.currentTimeMillis());
-            long monotonicTarget = System.nanoTime() + remainingMs * 1000000L;
-            String cmd = "/data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us --start-at-ns "
-                + monotonicTarget;
+            lock.acquire(Math.max(60000L, scheduledTargetMs - System.currentTimeMillis() + 30000L));
+            String cmd = "/data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us";
             process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
             activeProcess = process;
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
             String ready = reader.readLine();
             if (!"READY".equals(ready)) throw new IOException("دستگاه لمسی مجازی آماده نشد");
             if (cancelled) throw new IOException("STOPPED");
-            OutputStreamWriter writer = new OutputStreamWriter(process.getOutputStream());
-            writer.write(x + " " + y + " " + count + " " + (intervalMs * 1000) + "\nquit\n");
-            writer.flush();
+            scheduleWriter = new OutputStreamWriter(process.getOutputStream());
+            long remainingMs = scheduledTargetMs - System.currentTimeMillis();
+            scheduledDeadlineNs = System.nanoTime() + Math.max(0L, remainingMs) * 1000000L;
+            nativeReady = true;
+            ui.post(() -> {
+                if (busy && !cancelled && scheduledTargetMs <= System.currentTimeMillis()) sendScheduledCommand();
+            });
             int result = process.waitFor();
             if (cancelled) return;
             if (result != 0) throw new IOException("اجرای ورودی لمسی خطا داد");
-            notifyResult(count + " لمس مجازی انجام شد");
+            notifyResult(scheduledCount + " لمس مجازی انجام شد");
         } catch (Exception e) {
             if (!cancelled) notifyResult("خطا: " + e.getMessage());
         } finally {
-            activeProcess = null;
+            scheduleWriter = null; activeProcess = null; nativeReady = false;
             if (lock != null && lock.isHeld()) lock.release();
-            busy = false;
-            cancelled = false;
+            busy = false; cancelled = false;
             ui.post(() -> {
                 if (countdownTask != null) ui.removeCallbacks(countdownTask);
-                countdownTask = null;
-                setTargetPassThrough(false);
+                countdownTask = null; commandSent = false;
                 if (button != null) {
                     int[] p = targetPoint();
                     button.setText("PL\n" + p[0] + "," + p[1]);
-                    button.setTextSize(12);
                 }
             });
         }
+    }
+
+    private void sendScheduledCommand() {
+        if (!busy || cancelled || commandSent || !nativeReady || scheduleWriter == null) return;
+        commandSent = true;
+        int[] p = targetPoint();
+        setTargetPassThrough(true);
+        try {
+            scheduleWriter.write("AT " + scheduledDeadlineNs + " " + p[0] + " " + p[1] + " "
+                + scheduledCount + " " + (scheduledIntervalMs * 1000) + "\n");
+            scheduleWriter.flush();
+        } catch (IOException e) {
+            notifyResult("ارسال فرمان زمان‌بندی ناموفق بود");
+            Process p0 = activeProcess;
+            if (p0 != null) p0.destroy();
+        }
+    }
+
+    private void setTargetPassThrough(boolean enabled) {
+        if (button == null || wm == null) return;
+        if (enabled) params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        try { wm.updateViewLayout(button, params); } catch (Exception ignored) {}
     }
 
     private void sendImmediateTap() {
         if (busy) return;
         int[] point = targetPoint();
         int x = point[0], y = point[1];
-        busy = true;
-        cancelled = false;
+        busy = true; cancelled = false;
         setTargetPassThrough(true);
         new Thread(() -> {
             Process p = null;
@@ -217,37 +222,28 @@ public class OverlayService extends Service {
             } catch (Exception e) {
                 if (!cancelled) notifyResult("خطا در اجرای لمس مجازی");
             } finally {
-                activeProcess = null;
-                busy = false;
-                cancelled = false;
+                activeProcess = null; busy = false; cancelled = false;
                 ui.post(() -> setTargetPassThrough(false));
             }
         }, "PLTouchImmediate").start();
     }
 
     private void stopNow() {
-        cancelled = true;
-        busy = false;
+        cancelled = true; busy = false; nativeReady = false;
         if (countdownTask != null) ui.removeCallbacks(countdownTask);
         countdownTask = null;
         Process p = activeProcess;
         if (p != null) {
             try { p.destroy(); } catch (Exception ignored) {}
-            if (android.os.Build.VERSION.SDK_INT >= 26) {
-                try { p.destroyForcibly(); } catch (Exception ignored) {}
-            }
+            if (android.os.Build.VERSION.SDK_INT >= 26) try { p.destroyForcibly(); } catch (Exception ignored) {}
         }
         setTargetPassThrough(false);
-        if (button != null) {
-            button.setText("PL\nمتوقف");
-            button.setTextSize(12);
-        }
+        if (button != null) button.setText("PL\nمتوقف");
         Toast.makeText(this, "لمس‌ها متوقف شدند", Toast.LENGTH_SHORT).show();
     }
 
     private void notifyResult(String message) {
-        new Handler(getMainLooper()).post(() ->
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show());
+        new Handler(getMainLooper()).post(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
     }
 
     @Override public void onDestroy() {
@@ -256,8 +252,7 @@ public class OverlayService extends Service {
             if (button != null) try { wm.removeView(button); } catch (Exception ignored) {}
             if (stopButton != null) try { wm.removeView(stopButton); } catch (Exception ignored) {}
         }
-        button = null;
-        stopButton = null;
+        button = null; stopButton = null;
         super.onDestroy();
     }
 
