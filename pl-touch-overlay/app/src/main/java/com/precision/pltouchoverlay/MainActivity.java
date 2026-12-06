@@ -59,7 +59,42 @@ public class MainActivity extends Activity {
         timeInput = addField("زمان هدف (HH:mm:ss.SSS)", "10:44:55.800", InputType.TYPE_CLASS_TEXT, 22);
         timeInput.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         timeInput.setGravity(Gravity.CENTER);
+        timeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
         timeInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
+        timeInput.addTextChangedListener(new TextWatcher() {
+            private boolean fixing;
+            private int cursor;
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                cursor = Math.max(0, Math.min(timeInput.getSelectionStart(), s.length()));
+            }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable e) {
+                if (fixing) return;
+                String raw = e.toString();
+                StringBuilder digits = new StringBuilder();
+                for (int i = 0; i < raw.length(); i++) {
+                    char ch = raw.charAt(i);
+                    if (ch >= '0' && ch <= '9') digits.append(ch);
+                }
+                if (digits.length() > 9) digits.setLength(9);
+                int digitsBefore = 0;
+                for (int i = 0; i < Math.min(cursor, raw.length()); i++)
+                    if (raw.charAt(i) >= '0' && raw.charAt(i) <= '9') digitsBefore++;
+                while (digits.length() < 9) digits.append('0');
+                String d = digits.toString();
+                String formatted = d.substring(0,2) + ":" + d.substring(2,4) + ":" +
+                    d.substring(4,6) + "." + d.substring(6,9);
+                if (!formatted.equals(raw)) {
+                    fixing = true;
+                    timeInput.setText(formatted);
+                    int pos = digitsBefore;
+                    int[] slots = {0,1,3,4,6,7,9,10,11};
+                    timeInput.setSelection(pos >= 9 ? 12 : slots[Math.max(0,pos)]);
+                    fixing = false;
+                }
+                saveSettings();
+            }
+        });
         countInput = addField("تعداد لمس", "10", InputType.TYPE_CLASS_NUMBER, 20);
         intervalInput = addField("فاصله بین شروع لمس‌ها (میلی‌ثانیه)", "2", InputType.TYPE_CLASS_NUMBER, 20);
 
