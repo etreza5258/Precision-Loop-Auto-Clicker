@@ -129,14 +129,16 @@ public class OverlayService extends Service {
             @Override public void run() {
                 if (button == null || !busy || cancelled || commandSent) return;
                 long left = targetMs - System.currentTimeMillis();
-                if (left > 0) {
+                if (left > 15) {
                     long tenths = (left + 99) / 100;
-                    button.setText(String.format(java.util.Locale.US, "%02d:%02d.%d\nجابجایی آزاد",
+                    button.setText(String.format(java.util.Locale.US, "%02d:%02d.%d\\nجابجایی آزاد",
                         (tenths / 10) / 60, (tenths / 10) % 60, tenths % 10));
-                    ui.postDelayed(this, left > 1000 ? 100 : 10);
-                } else {
-                    button.setText("در حال\nارسال لمس");
+                    ui.postDelayed(this, left > 1000 ? 100 : 2);
+                } else if (nativeReady) {
+                    button.setText("در حال\\nارسال لمس");
                     sendScheduledCommand();
+                } else {
+                    ui.postDelayed(this, 1);
                 }
             }
         };
