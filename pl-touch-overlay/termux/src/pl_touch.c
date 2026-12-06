@@ -143,10 +143,14 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--interval-us")) interval_is_us = 1;
         else { fprintf(stderr, "گزینه نامعتبر: %s\n", argv[i]); return 2; }
     }
-    if (hold_us > 100) hold_us = 100;\n    if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 100) {
+    if (hold_us > 100) hold_us = 100;
+    if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 100) {
         fputs("ابعاد یا زمان لمس نامعتبر است\n", stderr); return 2;
     }
-    (void)prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);\n    struct sched_param scheduling = { .sched_priority = 1 };\n    (void)sched_setscheduler(0, SCHED_FIFO, &scheduling);\n    signal(SIGINT, stop_now);
+    (void)prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
+    struct sched_param scheduling = { .sched_priority = 1 };
+    (void)sched_setscheduler(0, SCHED_FIFO, &scheduling);
+    signal(SIGINT, stop_now);
     signal(SIGTERM, stop_now);
     if (create_device()) { destroy_device(); return 1; }
     puts("READY");
