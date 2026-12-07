@@ -53,6 +53,12 @@ public class MainActivity extends Activity {
         info.setPadding(0, 8, 0, 18);
         layout.addView(info);
 
+        Button probe = new Button(this);
+        probe.setText("آزمون دریافت لمس در اندروید");
+        probe.setTextSize(17);
+        layout.addView(probe);
+        probe.setOnClickListener(v -> startActivity(new Intent(this, TouchProbeActivity.class)));
+
         TextView timeLabel = new TextView(this);
         timeLabel.setText("زمان هدف");
         timeLabel.setTextSize(18);
