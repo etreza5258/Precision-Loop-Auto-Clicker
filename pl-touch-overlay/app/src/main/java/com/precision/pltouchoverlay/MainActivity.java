@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private final Runnable clockTask = new Runnable() {
         @Override public void run() {
             if (liveClock != null) liveClock.setText(clockFormat.format(new Date(System.currentTimeMillis())));
-            clockHandler.postDelayed(this, 10);
+            clockHandler.postDelayed(this, 16);
         }
     };
     private SharedPreferences prefs;
@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
         layout.addView(title);
 
         TextView info = new TextView(this);
-        info.setText("زمان را در چهار کادر عددی وارد کنید. جداکننده‌ها ثابت هستند. دکمه شناور را تا لحظه اجرا می‌توانید جابه‌جا کنید.");
+        info.setText("زمان هدف را با دقت میلی‌ثانیه وارد کنید. ساعت شناور روی صفحه هم قابل جابه‌جایی است.");
         info.setTextSize(17);
         info.setPadding(0, 8, 0, 18);
         layout.addView(info);
@@ -124,6 +124,13 @@ public class MainActivity extends Activity {
         }
         countInput.setText(prefs.getString("count", "20"));
         intervalInput.setText(prefs.getString("interval", "200"));
+        if (!prefs.getBoolean("defaults_migrated_200ms", false) &&
+            "10".equals(prefs.getString("count", null)) &&
+            "2".equals(prefs.getString("interval", null))) {
+            countInput.setText("20");
+            intervalInput.setText("200");
+        }
+        prefs.edit().putBoolean("defaults_migrated_200ms", true).apply();
         restoring = false;
 
         TextWatcher saver = new TextWatcher() {
