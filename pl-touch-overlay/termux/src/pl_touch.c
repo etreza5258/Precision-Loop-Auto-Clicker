@@ -30,7 +30,7 @@ static int gap_samples = 0;
 
 typedef struct {
     int64_t downs, ups, gap_sum, gap_min, gap_max;
-    int64_t hold_sum, hold_min, hold_max, last_down;
+    int64_t hold_sum, hold_min, hold_max, active_down, previous_down;
 } evdev_stats_t;
 
 static evdev_stats_t evstats = {.gap_min = INT64_MAX, .hold_min = INT64_MAX};
@@ -61,21 +61,22 @@ static void *evdev_reader(void *unused) {
                 int64_t ts = input_event_ns(e);
                 if (e->value == 1) {
                     evstats.downs++;
-                    if (evstats.last_down) {
-                        int64_t gap = ts - evstats.last_down;
+                    if (evstats.previous_down) {
+                        int64_t gap = ts - evstats.previous_down;
                         if (gap < evstats.gap_min) evstats.gap_min = gap;
                         if (gap > evstats.gap_max) evstats.gap_max = gap;
                         evstats.gap_sum += gap;
                     }
-                    evstats.last_down = ts;
+                    evstats.previous_down = ts;
+                    evstats.active_down = ts;
                 } else if (e->value == 0) {
                     evstats.ups++;
-                    if (evstats.last_down) {
-                        int64_t hold = ts - evstats.last_down;
+                    if (evstats.active_down) {
+                        int64_t hold = ts - evstats.active_down;
                         if (hold < evstats.hold_min) evstats.hold_min = hold;
                         if (hold > evstats.hold_max) evstats.hold_max = hold;
                         evstats.hold_sum += hold;
-                        evstats.last_down = 0;
+                        evstats.active_down = 0;
                     }
                 }
             }
