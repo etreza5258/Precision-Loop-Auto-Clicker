@@ -309,7 +309,16 @@ public class OverlayService extends Service {
             try { wm.updateViewLayout(clockView, clockParams); } catch (Exception ignored) {}
         }
         if (stopButton != null && stopParams != null) {
-            if (enabled) stopParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            boolean stopCoversTarget = false;
+            if (enabled) {
+                int[] point = targetPoint();
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                int left = dm.widthPixels - stopParams.x - 76;
+                int top = dm.heightPixels - stopParams.y - 52;
+                stopCoversTarget = point[0] >= left && point[0] < left + 76 &&
+                    point[1] >= top && point[1] < top + 52;
+            }
+            if (stopCoversTarget) stopParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             else stopParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             try { wm.updateViewLayout(stopButton, stopParams); } catch (Exception ignored) {}
         }
