@@ -71,8 +71,10 @@ public class OverlayService extends Service {
 
         clockView = makeButton("00:00:00.000", 0xDD263238);
         clockView.setTextSize(17);
+        clockView.setSingleLine(true);
+        clockView.setIncludeFontPadding(false);
         clockView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        clockParams = new WindowManager.LayoutParams(172, 48,
+        clockParams = new WindowManager.LayoutParams(250, 52,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
@@ -87,7 +89,7 @@ public class OverlayService extends Service {
             }
             if (e.getAction() == MotionEvent.ACTION_MOVE) {
                 android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                clockParams.x = Math.max(0, Math.min(dm.widthPixels - 172, clockStartX + (int)(e.getRawX() - clockDownX)));
+                clockParams.x = Math.max(0, Math.min(dm.widthPixels - 250, clockStartX + (int)(e.getRawX() - clockDownX)));
                 clockParams.y = Math.max(0, Math.min(dm.heightPixels - 48, clockStartY + (int)(e.getRawY() - clockDownY)));
                 try { wm.updateViewLayout(clockView, clockParams); } catch (Exception ignored) {}
                 return true;
