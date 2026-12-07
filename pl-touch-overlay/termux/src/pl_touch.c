@@ -64,7 +64,7 @@ static int write_events(const struct input_event *events, size_t count) {
     return left == 0 ? 0 : -1;
 }
 
-static int tap(int x, int y) {
+static int tap(int x, int y, int64_t *down_written_ns, int64_t *up_written_ns) {
     if (x < 0 || y < 0 || x > max_x || y > max_y) {
         fprintf(stderr, "مختصات خارج از محدوده است (x: 0-%d, y: 0-%d)\\n", max_x, max_y);
         return -1;
@@ -82,11 +82,14 @@ static int tap(int x, int y) {
         {.type=EV_SYN, .code=SYN_REPORT, .value=0}
     };
     if (write_events(down, 5)) return -1;
+    if (down_written_ns) *down_written_ns = monotonic_ns();
     if (hold_us > 0) {
         int64_t release_at = monotonic_ns() + (int64_t)hold_us * 1000LL;
         while (running && monotonic_ns() < release_at) {}
     }
-    return write_events(up, 3);
+    int result = write_events(up, 3);
+    if (!result && up_written_ns) *up_written_ns = monotonic_ns();
+    return result;
 }
 
 static int create_device(void) {
@@ -146,7 +149,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--interval-us")) interval_is_us = 1;
         else { fprintf(stderr, "گزینه نامعتبر: %s\n", argv[i]); return 2; }
     }
-    if (hold_us > 100) hold_us = 100;
+    hold_us = 0;
     if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 100) {
         fputs("ابعاد یا زمان لمس نامعتبر است\n", stderr); return 2;
     }
@@ -189,7 +192,9 @@ int main(int argc, char **argv) {
         int64_t step_ns = (int64_t)interval * (interval_is_us ? 1000LL : 1000000LL);
         int64_t first = command_deadline ? command_deadline : (start_at_ns ? start_at_ns : monotonic_ns());
         int ok = 1;
-        int64_t previous_start_ns = 0;
+        int64_t previous_start_ns = 0, previous_down_ns = 0;
+        int64_t down_gap_min = INT64_MAX, down_gap_max = 0, down_gap_total = 0;
+        int64_t down_up_total = 0;
         for (int k = 0; k < count && running; k++) {
             int64_t deadline = first + (int64_t)k * step_ns;
             if (wait_until_ns(deadline)) {
@@ -212,11 +217,20 @@ int main(int argc, char **argv) {
                 gap_samples++;
             }
             previous_start_ns = actual_start;
-            if (tap(x, y)) {
+            int64_t down_written_ns = 0, up_written_ns = 0;
+            if (tap(x, y, &down_written_ns, &up_written_ns)) {
                 perror("ارسال رویداد لمس");
                 ok = 0;
                 break;
             }
+            down_up_total += up_written_ns - down_written_ns;
+            if (k > 0) {
+                int64_t down_gap = down_written_ns - previous_down_ns;
+                if (down_gap < down_gap_min) down_gap_min = down_gap;
+                if (down_gap > down_gap_max) down_gap_max = down_gap;
+                down_gap_total += down_gap;
+            }
+            previous_down_ns = down_written_ns;
         }
         if (ok) {
             int64_t avg_us = timing_samples ? total_late_ns / timing_samples / 1000LL : 0;
@@ -224,7 +238,7 @@ int main(int argc, char **argv) {
                    x, y, count, (long long)avg_us, (long long)(max_late_ns / 1000LL),
                    (long long)(gap_samples ? total_gap_ns / gap_samples / 1000LL : 0),
                    (long long)(gap_samples ? min_gap_ns / 1000LL : 0),
-                   (long long)(max_gap_ns / 1000LL));
+                   (long long)(max_gap_ns / 1000LL),\n                   (long long)(count > 1 ? down_gap_total / (count - 1) / 1000LL : 0),\n                   (long long)(count > 1 ? down_gap_min / 1000LL : 0),\n                   (long long)(down_gap_max / 1000LL),\n                   (long long)(count ? down_up_total / count / 1000LL : 0));
             fflush(stdout);
         }
         if (!ok) { destroy_device(); return 1; }
