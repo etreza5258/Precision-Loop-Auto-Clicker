@@ -41,7 +41,7 @@ public class OverlayService extends Service {
     private final Runnable clockTask = new Runnable() {
         @Override public void run() {
             if (clockView != null) clockView.setText(clockFormat.format(new Date(System.currentTimeMillis())));
-            ui.postDelayed(this, 10);
+            ui.postDelayed(this, 16);
         }
     };
     private Runnable countdownTask;
@@ -152,7 +152,7 @@ public class OverlayService extends Service {
         if (intent != null && intent.hasExtra("target_ms") && !busy) {
             scheduledTargetMs = intent.getLongExtra("target_ms", 0);
             scheduledCount = intent.getIntExtra("count", 1);
-            scheduledIntervalMs = intent.getIntExtra("interval_ms", 2);
+            scheduledIntervalMs = intent.getIntExtra("interval_ms", 200);
             busy = true; cancelled = false; nativeReady = false; commandSent = false;
             showCountdown(scheduledTargetMs);
             new Thread(this::prepareSchedule, "PLTouchPrepare").start();
@@ -308,6 +308,11 @@ public class OverlayService extends Service {
             else clockParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             try { wm.updateViewLayout(clockView, clockParams); } catch (Exception ignored) {}
         }
+        if (stopButton != null && stopParams != null) {
+            if (enabled) stopParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else stopParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { wm.updateViewLayout(stopButton, stopParams); } catch (Exception ignored) {}
+        }
     }
 
     private void sendImmediateTap() {
@@ -320,7 +325,7 @@ public class OverlayService extends Service {
             Process p = null;
             try {
                 String localBinary = ensureNativeBinary();
-                String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch.new && chmod 755 /data/local/tmp/pl-touch.new && mv -f /data/local/tmp/pl-touch.new /data/local/tmp/pl-touch && printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 2>&1";
+                String cmd = "cp '" + localBinary + "' /data/local/tmp/pl-touch.new && chmod 755 /data/local/tmp/pl-touch.new && mv -f /data/local/tmp/pl-touch.new /data/local/tmp/pl-touch && printf '" + x + " " + y + "\\nquit\\n' | /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 0 2>&1";
                 p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
                 activeProcess = p;
                 if (p.waitFor() != 0) throw new IOException("فرمان لمس اجرا نشد");
