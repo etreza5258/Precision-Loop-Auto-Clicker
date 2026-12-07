@@ -194,7 +194,10 @@ public class OverlayService extends Service {
                 synchronized (nativeOutput) { detail = nativeOutput.toString().trim(); }
                 throw new IOException("کد خروج " + result + (detail.isEmpty() ? "" : "؛ " + detail));
             }
-            notifyResult(scheduledCount + " لمس مجازی انجام شد");
+            String detail;
+            synchronized (nativeOutput) { detail = nativeOutput.toString().trim(); }
+            notifyResult(scheduledCount + " لمس مجازی انجام شد" +
+                (detail.isEmpty() ? "" : " | " + detail));
         } catch (Exception e) {
             if (!cancelled) notifyResult("خطا: " + e.getMessage());
         } finally {
