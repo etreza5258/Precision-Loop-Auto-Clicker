@@ -39,6 +39,7 @@ static pthread_t evdev_thread;
 static int evdev_fd = -1;
 static int evdev_thread_started = 0;
 static int evdev_monotonic_clock = 0;
+static int64_t evdev_expected_first_ns = 0, evdev_first_down_ns = 0;
 
 static int64_t input_event_ns(const struct input_event *e) {
     return (int64_t)e->time.tv_sec * 1000000000LL +
@@ -60,6 +61,7 @@ static void *evdev_reader(void *unused) {
                 if (e->type != EV_KEY || e->code != BTN_TOUCH) continue;
                 int64_t ts = input_event_ns(e);
                 if (e->value == 1) {
+                    if (evstats.downs == 0) evdev_first_down_ns = ts;
                     evstats.downs++;
                     if (evstats.previous_down) {
                         int64_t gap = ts - evstats.previous_down;
@@ -134,9 +136,10 @@ static void stop_evdev_monitor(void) {
         evdev_fd = -1;
     }
     if (evstats.downs > 1) {
-        printf("EVDEV_CLOCK=%s EVDEV_DOWN=%lld EVDEV_UP=%lld EVDEV_GAP_AVG_US=%lld EVDEV_GAP_MIN_US=%lld EVDEV_GAP_MAX_US=%lld EVDEV_HOLD_AVG_US=%lld EVDEV_HOLD_MIN_US=%lld EVDEV_HOLD_MAX_US=%lld\n",
+        printf("EVDEV_CLOCK=%s EVDEV_DOWN=%lld EVDEV_UP=%lld EVDEV_FIRST_LATE_US=%lld EVDEV_GAP_AVG_US=%lld EVDEV_GAP_MIN_US=%lld EVDEV_GAP_MAX_US=%lld EVDEV_HOLD_AVG_US=%lld EVDEV_HOLD_MIN_US=%lld EVDEV_HOLD_MAX_US=%lld\n",
             evdev_monotonic_clock ? "MONOTONIC" : "KERNEL_DEFAULT",
             (long long)evstats.downs, (long long)evstats.ups,
+            (long long)(evdev_monotonic_clock && evdev_first_down_ns && evdev_expected_first_ns ? (evdev_first_down_ns - evdev_expected_first_ns) / 1000LL : 0),
             (long long)(evstats.gap_sum / (evstats.downs - 1) / 1000LL),
             (long long)(evstats.gap_min / 1000LL),
             (long long)(evstats.gap_max / 1000LL),
@@ -322,6 +325,7 @@ int main(int argc, char **argv) {
         }
         int64_t step_ns = (int64_t)interval * (interval_is_us ? 1000LL : 1000000LL);
         int64_t first = command_deadline ? command_deadline : (start_at_ns ? start_at_ns : monotonic_ns());
+        evdev_expected_first_ns = first;
         int ok = 1;
         int64_t previous_start_ns = 0, previous_down_ns = 0;
         int64_t down_gap_min = INT64_MAX, down_gap_max = 0, down_gap_total = 0;
