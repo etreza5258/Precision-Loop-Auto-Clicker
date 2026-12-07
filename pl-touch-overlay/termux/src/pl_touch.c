@@ -234,11 +234,15 @@ int main(int argc, char **argv) {
         }
         if (ok) {
             int64_t avg_us = timing_samples ? total_late_ns / timing_samples / 1000LL : 0;
-            printf("DONE %d %d %d SEND_LATE_AVG_US=%lld SEND_LATE_MAX_US=%lld GAP_AVG_US=%lld GAP_MIN_US=%lld GAP_MAX_US=%lld\n",
+            printf("DONE %d %d %d SEND_LATE_AVG_US=%lld SEND_LATE_MAX_US=%lld GAP_AVG_US=%lld GAP_MIN_US=%lld GAP_MAX_US=%lld DOWN_GAP_AVG_US=%lld DOWN_GAP_MIN_US=%lld DOWN_GAP_MAX_US=%lld DOWN_UP_AVG_US=%lld\\n",
                    x, y, count, (long long)avg_us, (long long)(max_late_ns / 1000LL),
                    (long long)(gap_samples ? total_gap_ns / gap_samples / 1000LL : 0),
                    (long long)(gap_samples ? min_gap_ns / 1000LL : 0),
-                   (long long)(max_gap_ns / 1000LL),\n                   (long long)(count > 1 ? down_gap_total / (count - 1) / 1000LL : 0),\n                   (long long)(count > 1 ? down_gap_min / 1000LL : 0),\n                   (long long)(down_gap_max / 1000LL),\n                   (long long)(count ? down_up_total / count / 1000LL : 0));
+                   (long long)(max_gap_ns / 1000LL),
+                   (long long)(count > 1 ? down_gap_total / (count - 1) / 1000LL : 0),
+                   (long long)(count > 1 ? down_gap_min / 1000LL : 0),
+                   (long long)(down_gap_max / 1000LL),
+                   (long long)(count ? down_up_total / count / 1000LL : 0));
             fflush(stdout);
         }
         if (!ok) { destroy_device(); return 1; }
