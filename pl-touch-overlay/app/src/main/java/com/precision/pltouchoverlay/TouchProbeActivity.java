@@ -18,13 +18,16 @@ import java.nio.charset.StandardCharsets;
 public class TouchProbeActivity extends Activity {
     private final StringBuilder log = new StringBuilder();
     private TextView status, target;
-    private int downs, ups;
+    private int downs, ups, cancels;
     private long previousEventDown, previousCallbackDown, previousCallbackNs;
-    private long gapEventSum, gapCallbackSum, gapEventMin = Long.MAX_VALUE, gapEventMax;
-    private long gapCallbackMin = Long.MAX_VALUE, gapCallbackMax;
+    private long gapEventSum, gapEventMin = Long.MAX_VALUE, gapEventMax;
+    private long gapCallbackSum, gapCallbackMin = Long.MAX_VALUE, gapCallbackMax;
     private long gapCallbackNsSum, gapCallbackNsMin = Long.MAX_VALUE, gapCallbackNsMax, gapCallbackErrorNsMax;
     private long latencySum, latencyMin = Long.MAX_VALUE, latencyMax;
-    private long holdSum, holdMin = Long.MAX_VALUE, holdMax, activeDownCallback;
+    private long eventHoldSum, eventHoldMin = Long.MAX_VALUE, eventHoldMax;
+    private long callbackHoldNsSum, callbackHoldNsMin = Long.MAX_VALUE, callbackHoldNsMax;
+    private long activeDownEventMs, activeDownCallbackNs;
+    private boolean activeTouch;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -35,7 +38,7 @@ public class TouchProbeActivity extends Activity {
         root.setBackgroundColor(Color.WHITE);
 
         TextView title = new TextView(this);
-        title.setText("آزمون دریافت لمس در برنامه اندروید");
+        title.setText("آزمون اندازه‌گیری مدت لمس اندروید");
         title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.BLACK);
@@ -43,7 +46,7 @@ public class TouchProbeActivity extends Activity {
         root.addView(title);
 
         status = new TextView(this);
-        status.setText("ابتدا دکمه شناور PL را روی محدوده‌ی بزرگ پایین قرار بده؛ سپس زمان‌بندی را تنظیم و اجرا کن.");
+        status.setText("دکمه شناور PL را روی محدوده بزرگ پایین قرار بده و آزمون را اجرا کن.");
         status.setTextSize(15);
         status.setTextColor(Color.DKGRAY);
         status.setPadding(4, 12, 4, 12);
@@ -62,7 +65,7 @@ public class TouchProbeActivity extends Activity {
         root.addView(actions);
 
         target = new TextView(this);
-        target.setText("محدوده دریافت لمس\n\nدکمه شناور PL را اینجا قرار بده\n\nپس از اجرای تست، لمس‌های دریافت‌شده اینجا ثبت می‌شوند.");
+        target.setText("محدوده دریافت لمس\n\nدکمه شناور PL را اینجا قرار بده\n\nرویدادهای DOWN و UP جداگانه اندازه‌گیری می‌شوند.");
         target.setTextSize(19);
         target.setTextColor(Color.WHITE);
         target.setGravity(Gravity.CENTER);
@@ -81,15 +84,18 @@ public class TouchProbeActivity extends Activity {
     }
 
     private void record(MotionEvent event) {
-        long callbackNs = System.nanoTime();
+        long callbackNs = SystemClock.elapsedRealtimeNanos();
         long callbackMs = SystemClock.uptimeMillis();
         long eventMs = event.getEventTime();
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        int action = event.getActionMasked();
+
+        if (action == MotionEvent.ACTION_DOWN) {
             downs++;
             long latency = callbackMs - eventMs;
             latencySum += latency;
             latencyMin = Math.min(latencyMin, latency);
             latencyMax = Math.max(latencyMax, latency);
+
             long eventGap = previousEventDown == 0 ? 0 : eventMs - previousEventDown;
             long callbackGap = previousCallbackDown == 0 ? 0 : callbackMs - previousCallbackDown;
             long callbackGapNs = previousCallbackNs == 0 ? 0 : callbackNs - previousCallbackNs;
@@ -105,55 +111,83 @@ public class TouchProbeActivity extends Activity {
                 gapCallbackNsMax = Math.max(gapCallbackNsMax, callbackGapNs);
                 gapCallbackErrorNsMax = Math.max(gapCallbackErrorNsMax, Math.abs(callbackGapNs - 200000000L));
             }
+
             previousEventDown = eventMs;
             previousCallbackDown = callbackMs;
             previousCallbackNs = callbackNs;
-            activeDownCallback = callbackMs;
+            activeDownEventMs = eventMs;
+            activeDownCallbackNs = callbackNs;
+            activeTouch = true;
+
             log.append("DOWN ").append(downs)
-                .append(" EVENT_MS=").append(eventMs)
-                .append(" CALLBACK_MS=").append(callbackMs)
+                .append(" EVENT_UPTIME_MS=").append(eventMs)
+                .append(" CALLBACK_UPTIME_MS=").append(callbackMs)
+                .append(" CALLBACK_ELAPSED_NS=").append(callbackNs)
                 .append(" DISPATCH_DELAY_MS=").append(latency)
                 .append(" EVENT_GAP_MS=").append(eventGap)
                 .append(" CALLBACK_GAP_MS=").append(callbackGap)
                 .append(" CALLBACK_GAP_NS=").append(callbackGapNs).append('\n');
-        } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-            ups++;
-            long hold = activeDownCallback == 0 ? 0 : callbackMs - activeDownCallback;
-            if (activeDownCallback != 0) {
-                holdSum += hold;
-                holdMin = Math.min(holdMin, hold);
-                holdMax = Math.max(holdMax, hold);
+
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            boolean cancelled = action == MotionEvent.ACTION_CANCEL;
+            if (cancelled) cancels++; else ups++;
+
+            long eventHoldMs = activeTouch ? eventMs - activeDownEventMs : -1;
+            long callbackHoldNs = activeTouch ? callbackNs - activeDownCallbackNs : -1;
+            if (activeTouch) {
+                eventHoldSum += eventHoldMs;
+                eventHoldMin = Math.min(eventHoldMin, eventHoldMs);
+                eventHoldMax = Math.max(eventHoldMax, eventHoldMs);
+                callbackHoldNsSum += callbackHoldNs;
+                callbackHoldNsMin = Math.min(callbackHoldNsMin, callbackHoldNs);
+                callbackHoldNsMax = Math.max(callbackHoldNsMax, callbackHoldNs);
             }
-            log.append("UP ").append(ups).append(" CALLBACK_MS=").append(callbackMs)
-                .append(" APP_HOLD_MS=").append(hold).append('\n');
-            activeDownCallback = 0;
+
+            log.append(cancelled ? "CANCEL " : "UP ").append(cancelled ? cancels : ups)
+                .append(" EVENT_UPTIME_MS=").append(eventMs)
+                .append(" CALLBACK_UPTIME_MS=").append(callbackMs)
+                .append(" CALLBACK_ELAPSED_NS=").append(callbackNs)
+                .append(" EVENT_HOLD_MS=").append(eventHoldMs)
+                .append(" CALLBACK_HOLD_NS=").append(callbackHoldNs)
+                .append(" CALLBACK_HOLD_US=").append(callbackHoldNs < 0 ? -1 : callbackHoldNs / 1000)
+                .append('\n');
+
+            activeTouch = false;
+            activeDownEventMs = activeDownCallbackNs = 0;
         }
+
         status.setText(summary());
-        target.setText("لمس‌های دریافت‌شده: " + downs + "\nUP: " + ups
-            + "\n\n" + summary() + "\n\nبرای پایان، «ذخیره نتیجه» را بزن.");
+        target.setText("DOWN: " + downs + "   UP: " + ups + "   CANCEL: " + cancels
+            + "\n\n" + summary() + "\n\nمدت لمس از timestamp رویداد و زمان دریافت callback جداگانه محاسبه می‌شود.");
     }
 
     private String summary() {
-        return "DOWN=" + downs + " UP=" + ups
+        int pairs = ups + cancels;
+        return "DOWN=" + downs + " UP=" + ups + " CANCEL=" + cancels
             + "\nEVENT_GAP_AVG_MS=" + avg(gapEventSum, downs - 1)
             + " MIN=" + val(gapEventMin) + " MAX=" + gapEventMax
-            + "\nCALLBACK_GAP_AVG_MS=" + avg(gapCallbackSum, downs - 1)
-            + " MIN=" + val(gapCallbackMin) + " MAX=" + gapCallbackMax
             + "\nCALLBACK_GAP_AVG_US=" + (downs > 1 ? gapCallbackNsSum / (downs - 1) / 1000 : 0)
             + " MIN=" + (gapCallbackNsMin == Long.MAX_VALUE ? 0 : gapCallbackNsMin / 1000)
             + " MAX=" + gapCallbackNsMax / 1000
             + " MAX_ERROR_FROM_200MS_US=" + gapCallbackErrorNsMax / 1000
             + "\nDISPATCH_DELAY_AVG_MS=" + avg(latencySum, downs)
             + " MIN=" + val(latencyMin) + " MAX=" + latencyMax
-            + "\nAPP_HOLD_AVG_MS=" + avg(holdSum, ups)
-            + " MIN=" + val(holdMin) + " MAX=" + holdMax;
+            + "\nANDROID_EVENT_HOLD_AVG_MS=" + avg(eventHoldSum, pairs)
+            + " MIN=" + val(eventHoldMin) + " MAX=" + eventHoldMax
+            + "\nANDROID_CALLBACK_HOLD_AVG_US=" + (pairs > 0 ? callbackHoldNsSum / pairs / 1000 : 0)
+            + " MIN=" + (callbackHoldNsMin == Long.MAX_VALUE ? 0 : callbackHoldNsMin / 1000)
+            + " MAX=" + callbackHoldNsMax / 1000;
     }
 
     private long avg(long sum, int count) { return count > 0 ? sum / count : 0; }
     private long val(long value) { return value == Long.MAX_VALUE ? 0 : value; }
 
     private void saveReport() {
-        String report = "PL TOUCH ANDROID INPUT PROBE\n" + summary() + "\n\n" + log;
+        String report = "PL TOUCH ANDROID REAL HOLD PROBE\n"
+            + "EVENT_HOLD uses MotionEvent uptime timestamps (API 27 millisecond resolution).\n"
+            + "CALLBACK_HOLD uses elapsedRealtimeNanos at app callback entry.\n"
+            + "Callback duration measures app-observed DOWN-to-UP delivery, not physical finger contact.\n\n"
+            + summary() + "\n\n" + log;
         try {
             Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", "cat > /sdcard/Download/PL-Touch-InputProbe.txt"});
             try (OutputStream out = p.getOutputStream()) {
@@ -169,13 +203,16 @@ public class TouchProbeActivity extends Activity {
 
     private void resetResults() {
         log.setLength(0);
-        downs = ups = 0;
+        downs = ups = cancels = 0;
         previousEventDown = previousCallbackDown = previousCallbackNs = 0;
-        gapEventSum = gapCallbackSum = latencySum = holdSum = gapCallbackNsSum = gapCallbackErrorNsMax = 0;
+        gapEventSum = gapCallbackSum = latencySum = eventHoldSum = callbackHoldNsSum = 0;
+        gapCallbackNsSum = gapCallbackErrorNsMax = 0;
         gapCallbackNsMin = Long.MAX_VALUE;
-        gapEventMin = gapCallbackMin = latencyMin = holdMin = Long.MAX_VALUE;
-        gapEventMax = gapCallbackMax = latencyMax = holdMax = activeDownCallback = 0;
-        status.setText("نتایج پاک شد. آماده دریافت لمس هستیم.");
+        gapEventMin = gapCallbackMin = latencyMin = eventHoldMin = callbackHoldNsMin = Long.MAX_VALUE;
+        gapEventMax = gapCallbackMax = latencyMax = eventHoldMax = callbackHoldNsMax = 0;
+        activeDownEventMs = activeDownCallbackNs = 0;
+        activeTouch = false;
+        status.setText("نتایج پاک شد. آماده اندازه‌گیری مدت لمس اندروید هستیم.");
         target.setText("محدوده دریافت لمس\n\nدکمه شناور PL را اینجا قرار بده.");
     }
 }
