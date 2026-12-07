@@ -15,6 +15,9 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <poll.h>
+#include <pthread.h>
 
 static int ufd = -1;
 static int max_x = 539, max_y = 959, hold_us = 0, interval_is_us = 0;
@@ -24,6 +27,128 @@ static int64_t total_late_ns = 0, max_late_ns = 0;
 static int timing_samples = 0;
 static int64_t min_gap_ns = INT64_MAX, max_gap_ns = 0, total_gap_ns = 0;
 static int gap_samples = 0;
+
+typedef struct {
+    int64_t downs, ups, gap_sum, gap_min, gap_max;
+    int64_t hold_sum, hold_min, hold_max, last_down;
+} evdev_stats_t;
+
+static evdev_stats_t evstats = {.gap_min = INT64_MAX, .hold_min = INT64_MAX};
+static volatile sig_atomic_t evdev_running = 0;
+static pthread_t evdev_thread;
+static int evdev_fd = -1;
+static int evdev_thread_started = 0;
+static int evdev_monotonic_clock = 0;
+
+static int64_t input_event_ns(const struct input_event *e) {
+    return (int64_t)e->time.tv_sec * 1000000000LL +
+           (int64_t)e->time.tv_usec * 1000LL;
+}
+
+static void *evdev_reader(void *unused) {
+    (void)unused;
+    struct pollfd pfd = {.fd = evdev_fd, .events = POLLIN};
+    while (evdev_running) {
+        int ready = poll(&pfd, 1, 100);
+        if (ready <= 0) continue;
+        struct input_event events[32];
+        ssize_t bytes;
+        while ((bytes = read(evdev_fd, events, sizeof(events))) > 0) {
+            size_t n = (size_t)bytes / sizeof(struct input_event);
+            for (size_t i = 0; i < n; i++) {
+                struct input_event *e = &events[i];
+                if (e->type != EV_KEY || e->code != BTN_TOUCH) continue;
+                int64_t ts = input_event_ns(e);
+                if (e->value == 1) {
+                    evstats.downs++;
+                    if (evstats.last_down) {
+                        int64_t gap = ts - evstats.last_down;
+                        if (gap < evstats.gap_min) evstats.gap_min = gap;
+                        if (gap > evstats.gap_max) evstats.gap_max = gap;
+                        evstats.gap_sum += gap;
+                    }
+                    evstats.last_down = ts;
+                } else if (e->value == 0) {
+                    evstats.ups++;
+                    if (evstats.last_down) {
+                        int64_t hold = ts - evstats.last_down;
+                        if (hold < evstats.hold_min) evstats.hold_min = hold;
+                        if (hold > evstats.hold_max) evstats.hold_max = hold;
+                        evstats.hold_sum += hold;
+                        evstats.last_down = 0;
+                    }
+                }
+            }
+        }
+    }
+    return NULL;
+}
+
+static int start_evdev_monitor(void) {
+    for (int attempt = 0; attempt < 50 && evdev_fd < 0; attempt++) {
+        DIR *dir = opendir("/dev/input");
+        if (!dir) return -1;
+        struct dirent *entry;
+        while ((entry = readdir(dir)) != NULL) {
+            if (strncmp(entry->d_name, "event", 5) != 0) continue;
+            char path[128], name[256] = {0};
+            snprintf(path, sizeof(path), "/dev/input/%s", entry->d_name);
+            int fd = open(path, O_RDONLY | O_NONBLOCK);
+            if (fd < 0) continue;
+            if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0 &&
+                strcmp(name, "PL Virtual Touch") == 0) {
+                evdev_fd = fd;
+                break;
+            }
+            close(fd);
+        }
+        closedir(dir);
+        if (evdev_fd < 0) usleep(10000);
+    }
+    if (evdev_fd < 0) return -1;
+#ifdef EVIOCSCLOCKID
+    int clock_id = CLOCK_MONOTONIC;
+    evdev_monotonic_clock = ioctl(evdev_fd, EVIOCSCLOCKID, &clock_id) == 0;
+#endif
+    evdev_running = 1;
+    int rc = pthread_create(&evdev_thread, NULL, evdev_reader, NULL);
+    if (rc != 0) {
+        evdev_running = 0;
+        close(evdev_fd);
+        evdev_fd = -1;
+        return -1;
+    }
+    evdev_thread_started = 1;
+    return 0;
+}
+
+static void stop_evdev_monitor(void) {
+    if (evdev_thread_started) {
+        evdev_running = 0;
+        pthread_join(evdev_thread, NULL);
+        evdev_thread_started = 0;
+    }
+    if (evdev_fd >= 0) {
+        close(evdev_fd);
+        evdev_fd = -1;
+    }
+    if (evstats.downs > 1) {
+        printf("EVDEV_CLOCK=%s EVDEV_DOWN=%lld EVDEV_UP=%lld EVDEV_GAP_AVG_US=%lld EVDEV_GAP_MIN_US=%lld EVDEV_GAP_MAX_US=%lld EVDEV_HOLD_AVG_US=%lld EVDEV_HOLD_MIN_US=%lld EVDEV_HOLD_MAX_US=%lld\n",
+            evdev_monotonic_clock ? "MONOTONIC" : "KERNEL_DEFAULT",
+            (long long)evstats.downs, (long long)evstats.ups,
+            (long long)(evstats.gap_sum / (evstats.downs - 1) / 1000LL),
+            (long long)(evstats.gap_min / 1000LL),
+            (long long)(evstats.gap_max / 1000LL),
+            (long long)(evstats.ups ? evstats.hold_sum / evstats.ups / 1000LL : 0),
+            (long long)(evstats.hold_min == INT64_MAX ? 0 : evstats.hold_min / 1000LL),
+            (long long)(evstats.hold_max / 1000LL));
+    } else {
+        printf("EVDEV_MONITOR=NO_DATA DOWN=%lld UP=%lld\n",
+            (long long)evstats.downs, (long long)evstats.ups);
+    }
+    fflush(stdout);
+}
+
 
 static void stop_now(int sig) { (void)sig; running = 0; }
 
@@ -161,7 +286,9 @@ int main(int argc, char **argv) {
     signal(SIGINT, stop_now);
     signal(SIGTERM, stop_now);
     if (create_device()) { destroy_device(); return 1; }
+    int evdev_ok = start_evdev_monitor() == 0;
     puts("READY");
+    puts(evdev_ok ? "EVDEV_MONITOR=READY" : "EVDEV_MONITOR=UNAVAILABLE");
     if (rt_result == 0) puts("SCHED_FIFO=OK priority=1");
     else printf("SCHED_FIFO=FAIL errno=%d (%s)\\n", rt_error, strerror(rt_error));
     fflush(stdout);
@@ -250,6 +377,7 @@ int main(int argc, char **argv) {
         start_at_ns = 0;
     }
     if (running) usleep(50000);
+    stop_evdev_monitor();
     destroy_device();
     return 0;
 }
