@@ -33,6 +33,7 @@ jobs:
           "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
       - name: Build native ARMv7 touch engine
         run: |
+          echo "Building source revision: $GITHUB_SHA"
           NDK_DIR="$ANDROID_HOME/ndk/27.2.12479018"
           CLANG="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi26-clang"
           mkdir -p pl-touch-overlay/app/src/main/assets
