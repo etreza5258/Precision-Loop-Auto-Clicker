@@ -201,6 +201,7 @@ int main(int argc, char **argv) {
         if (one_shot) break;
         start_at_ns = 0;
     }
+    if (running) usleep(50000);
     destroy_device();
     return 0;
 }
