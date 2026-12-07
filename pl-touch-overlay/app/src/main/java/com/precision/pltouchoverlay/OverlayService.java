@@ -196,8 +196,10 @@ public class OverlayService extends Service {
             }
             String detail;
             synchronized (nativeOutput) { detail = nativeOutput.toString().trim(); }
-            notifyResult(scheduledCount + " لمس مجازی انجام شد" +
-                (detail.isEmpty() ? "" : "\n" + detail.replace(" | ", "\n")));
+            String report = scheduledCount + " لمس مجازی انجام شد" +
+                (detail.isEmpty() ? "" : "\n" + detail.replace(" | ", "\n"));
+            String savedPath = saveResultFile(report);
+            notifyResult(report + "\n\nفایل خروجی: " + savedPath);
         } catch (Exception e) {
             if (!cancelled) notifyResult("خطا: " + e.getMessage());
         } finally {
@@ -226,6 +228,20 @@ public class OverlayService extends Service {
         }
         target.setExecutable(true, false);
         return target.getAbsolutePath();
+    }
+
+    private String saveResultFile(String report) throws IOException, InterruptedException {
+        String path = "/sdcard/Download/PL-Touch-result.txt";
+        Process writer = Runtime.getRuntime().exec(new String[]{
+            "su", "-c", "mkdir -p /sdcard/Download && cat > " + path
+        });
+        try (OutputStreamWriter out = new OutputStreamWriter(writer.getOutputStream(), "UTF-8")) {
+            out.write(report);
+            out.write("\n");
+        }
+        int result = writer.waitFor();
+        if (result != 0) throw new IOException("ذخیره فایل خروجی ناموفق بود");
+        return path;
     }
 
     private void sendScheduledCommand() {
