@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:label="PL Touch Overlay" android:allowBackup="false">
+        <activity android:name=".TouchProbeActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
