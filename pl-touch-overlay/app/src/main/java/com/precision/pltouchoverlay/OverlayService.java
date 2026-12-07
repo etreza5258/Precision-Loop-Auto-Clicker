@@ -21,19 +21,29 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 public class OverlayService extends Service {
     private WindowManager wm;
-    private TextView button, stopButton;
-    private WindowManager.LayoutParams params, stopParams;
-    private float downX, downY;
-    private int startX, startY;
+    private TextView button, stopButton, clockView;
+    private WindowManager.LayoutParams params, stopParams, clockParams;
+    private float downX, downY, clockDownX, clockDownY;
+    private int startX, startY, clockStartX, clockStartY;
     private volatile boolean busy, cancelled, nativeReady, commandSent;
     private volatile Process activeProcess;
     private volatile OutputStreamWriter scheduleWriter;
     private long scheduledTargetMs, scheduledDeadlineNs;
     private int scheduledCount, scheduledIntervalMs;
     private final Handler ui = new Handler();
+    private final SimpleDateFormat clockFormat = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
+    private final Runnable clockTask = new Runnable() {
+        @Override public void run() {
+            if (clockView != null) clockView.setText(clockFormat.format(new Date(System.currentTimeMillis())));
+            ui.postDelayed(this, 10);
+        }
+    };
     private Runnable countdownTask;
 
     @Override public void onCreate() {
@@ -58,6 +68,33 @@ public class OverlayService extends Service {
         params.gravity = Gravity.TOP | Gravity.LEFT;
         params.x = 24; params.y = 220;
         wm.addView(button, params);
+
+        clockView = makeButton("00:00:00.000", 0xDD263238);
+        clockView.setTextSize(17);
+        clockView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        clockParams = new WindowManager.LayoutParams(172, 48,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT);
+        clockParams.gravity = Gravity.TOP | Gravity.LEFT;
+        clockParams.x = 12; clockParams.y = 120;
+        wm.addView(clockView, clockParams);
+        clockView.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                clockDownX = e.getRawX(); clockDownY = e.getRawY();
+                clockStartX = clockParams.x; clockStartY = clockParams.y;
+                return true;
+            }
+            if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                clockParams.x = Math.max(0, Math.min(dm.widthPixels - 172, clockStartX + (int)(e.getRawX() - clockDownX)));
+                clockParams.y = Math.max(0, Math.min(dm.heightPixels - 48, clockStartY + (int)(e.getRawY() - clockDownY)));
+                try { wm.updateViewLayout(clockView, clockParams); } catch (Exception ignored) {}
+                return true;
+            }
+            return e.getAction() == MotionEvent.ACTION_UP;
+        });
+        clockTask.run();
 
         stopButton = makeButton("توقف", 0xEEB71C1C);
         stopParams = new WindowManager.LayoutParams(76, 52,
@@ -157,7 +194,7 @@ public class OverlayService extends Service {
             lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PLTouch:Schedule");
             lock.acquire(Math.max(60000L, scheduledTargetMs - System.currentTimeMillis() + 30000L));
             String localBinary = ensureNativeBinary();
-            String cmd = "exec 2>&1; cp '" + localBinary + "' /data/local/tmp/pl-touch.new && chmod 755 /data/local/tmp/pl-touch.new && mv -f /data/local/tmp/pl-touch.new /data/local/tmp/pl-touch && exec /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 100 --interval-us";
+            String cmd = "exec 2>&1; cp '" + localBinary + "' /data/local/tmp/pl-touch.new && chmod 755 /data/local/tmp/pl-touch.new && mv -f /data/local/tmp/pl-touch.new /data/local/tmp/pl-touch && exec /data/local/tmp/pl-touch --width 540 --height 960 --hold-us 0 --interval-us";
             process = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
             activeProcess = process;
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
@@ -207,6 +244,7 @@ public class OverlayService extends Service {
             if (lock != null && lock.isHeld()) lock.release();
             busy = false; cancelled = false;
             ui.post(() -> {
+                setTargetPassThrough(false);
                 if (countdownTask != null) ui.removeCallbacks(countdownTask);
                 countdownTask = null; commandSent = false;
                 if (button != null) {
@@ -265,6 +303,11 @@ public class OverlayService extends Service {
         if (enabled) params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         else params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         try { wm.updateViewLayout(button, params); } catch (Exception ignored) {}
+        if (clockView != null && clockParams != null) {
+            if (enabled) clockParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else clockParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { wm.updateViewLayout(clockView, clockParams); } catch (Exception ignored) {}
+        }
     }
 
     private void sendImmediateTap() {
@@ -311,11 +354,13 @@ public class OverlayService extends Service {
 
     @Override public void onDestroy() {
         stopNow();
+        ui.removeCallbacks(clockTask);
         if (wm != null) {
+            if (clockView != null) try { wm.removeView(clockView); } catch (Exception ignored) {}
             if (button != null) try { wm.removeView(button); } catch (Exception ignored) {}
             if (stopButton != null) try { wm.removeView(stopButton); } catch (Exception ignored) {}
         }
-        button = null; stopButton = null;
+        button = null; stopButton = null; clockView = null;
         super.onDestroy();
     }
 
