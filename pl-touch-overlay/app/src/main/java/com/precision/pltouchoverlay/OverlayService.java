@@ -197,7 +197,7 @@ public class OverlayService extends Service {
             String detail;
             synchronized (nativeOutput) { detail = nativeOutput.toString().trim(); }
             notifyResult(scheduledCount + " لمس مجازی انجام شد" +
-                (detail.isEmpty() ? "" : " | " + detail));
+                (detail.isEmpty() ? "" : "\n" + detail.replace(" | ", "\n")));
         } catch (Exception e) {
             if (!cancelled) notifyResult("خطا: " + e.getMessage());
         } finally {
