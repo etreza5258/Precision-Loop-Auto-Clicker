@@ -194,25 +194,22 @@ static int tap(int x, int y, int64_t *down_written_ns, int64_t *up_written_ns) {
         fprintf(stderr, "مختصات خارج از محدوده است (x: 0-%d, y: 0-%d)\\n", max_x, max_y);
         return -1;
     }
-    struct input_event down[5] = {
+
+    /* Keep each zero-hold tap as one ordered kernel submission:
+       DOWN + SYN_REPORT + UP + SYN_REPORT. */
+    struct input_event events[8] = {
         {.type=EV_ABS, .code=ABS_X, .value=x},
         {.type=EV_ABS, .code=ABS_Y, .value=y},
         {.type=EV_KEY, .code=BTN_TOOL_FINGER, .value=1},
         {.type=EV_KEY, .code=BTN_TOUCH, .value=1},
-        {.type=EV_SYN, .code=SYN_REPORT, .value=0}
-    };
-    struct input_event up[3] = {
+        {.type=EV_SYN, .code=SYN_REPORT, .value=0},
         {.type=EV_KEY, .code=BTN_TOUCH, .value=0},
         {.type=EV_KEY, .code=BTN_TOOL_FINGER, .value=0},
         {.type=EV_SYN, .code=SYN_REPORT, .value=0}
     };
-    if (write_events(down, 5)) return -1;
+
     if (down_written_ns) *down_written_ns = monotonic_ns();
-    if (hold_us > 0) {
-        int64_t release_at = monotonic_ns() + (int64_t)hold_us * 1000LL;
-        while (running && monotonic_ns() < release_at) {}
-    }
-    int result = write_events(up, 3);
+    int result = write_events(events, 8);
     if (!result && up_written_ns) *up_written_ns = monotonic_ns();
     return result;
 }
