@@ -139,7 +139,7 @@ static void stop_evdev_monitor(void) {
         printf("EVDEV_CLOCK=%s EVDEV_DOWN=%lld EVDEV_UP=%lld EVDEV_FIRST_LATE_US=%lld EVDEV_GAP_AVG_US=%lld EVDEV_GAP_MIN_US=%lld EVDEV_GAP_MAX_US=%lld EVDEV_HOLD_AVG_US=%lld EVDEV_HOLD_MIN_US=%lld EVDEV_HOLD_MAX_US=%lld\n",
             evdev_monotonic_clock ? "MONOTONIC" : "KERNEL_DEFAULT",
             (long long)evstats.downs, (long long)evstats.ups,
-            (long long)(evdev_monotonic_clock && evdev_first_down_ns && evdev_expected_first_ns ? (evdev_first_down_ns - evdev_expected_first_ns) / 1000LL : 0),
+            (long long)(evdev_monotonic_clock && evdev_first_down_ns && evdev_expected_first_ns ? (evdev_first_down_ns - evdev_expected_first_ns) / 1000LL : -1LL),
             (long long)(evstats.gap_sum / (evstats.downs - 1) / 1000LL),
             (long long)(evstats.gap_min / 1000LL),
             (long long)(evstats.gap_max / 1000LL),
