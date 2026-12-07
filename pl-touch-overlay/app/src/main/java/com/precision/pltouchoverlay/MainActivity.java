@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -21,12 +22,24 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+import java.text.SimpleDateFormat;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_OVERLAY = 41;
     private static final String PREFS = "pl_touch_settings";
     private LinearLayout layout;
     private EditText hourInput, minuteInput, secondInput, milliInput, countInput, intervalInput;
+    private TextView liveClock;
+    private final Handler clockHandler = new Handler();
+    private final SimpleDateFormat clockFormat = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
+    private final Runnable clockTask = new Runnable() {
+        @Override public void run() {
+            if (liveClock != null) liveClock.setText(clockFormat.format(new Date(System.currentTimeMillis())));
+            clockHandler.postDelayed(this, 10);
+        }
+    };
     private SharedPreferences prefs;
     private boolean pendingSchedule, pendingOverlay, restoring;
 
@@ -53,6 +66,20 @@ public class MainActivity extends Activity {
         info.setPadding(0, 8, 0, 18);
         layout.addView(info);
 
+        TextView clockLabel = new TextView(this);
+        clockLabel.setText("ساعت فعلی گوشی — نمایش میلی‌ثانیه");
+        clockLabel.setTextSize(16);
+        clockLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        clockLabel.setGravity(Gravity.CENTER);
+        layout.addView(clockLabel);
+        liveClock = new TextView(this);
+        liveClock.setTextSize(27);
+        liveClock.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        liveClock.setGravity(Gravity.CENTER);
+        liveClock.setPadding(8, 12, 8, 12);
+        liveClock.setTextColor(0xFF1565C0);
+        layout.addView(liveClock);
+
         Button probe = new Button(this);
         probe.setText("آزمون دریافت لمس در اندروید");
         probe.setTextSize(17);
@@ -78,8 +105,8 @@ public class MainActivity extends Activity {
         milliInput = timePart(timeRow, "mmm", 3, 1.4f);
         layout.addView(timeRow);
 
-        countInput = addField("تعداد لمس", "10", 20);
-        intervalInput = addField("فاصله بین لمس‌ها (میلی‌ثانیه)", "2", 20);
+        countInput = addField("تعداد لمس", "20", 20);
+        intervalInput = addField("فاصله بین لمس‌ها (میلی‌ثانیه)", "200", 20);
 
         restoring = true;
         String saved = prefs.getString("time", "10:44:55.800");
@@ -95,8 +122,8 @@ public class MainActivity extends Activity {
             secondInput.setText("55");
             milliInput.setText("800");
         }
-        countInput.setText(prefs.getString("count", "10"));
-        intervalInput.setText(prefs.getString("interval", "2"));
+        countInput.setText(prefs.getString("count", "20"));
+        intervalInput.setText(prefs.getString("interval", "200"));
         restoring = false;
 
         TextWatcher saver = new TextWatcher() {
@@ -127,6 +154,7 @@ public class MainActivity extends Activity {
             finish();
         });
         setContentView(scroll);
+        clockTask.run();
     }
 
     private EditText timePart(LinearLayout row, String hint, int max, float weight) {
@@ -187,9 +215,22 @@ public class MainActivity extends Activity {
             .putString("interval", intervalInput.getText().toString()).apply();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        clockHandler.removeCallbacks(clockTask);
+        clockTask.run();
+    }
+
     @Override protected void onPause() {
         saveSettings();
+        clockHandler.removeCallbacks(clockTask);
         super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        clockHandler.removeCallbacks(clockTask);
+        liveClock = null;
+        super.onDestroy();
     }
 
     private boolean ensureOverlayPermission(boolean forSchedule) {
