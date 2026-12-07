@@ -19,9 +19,10 @@ public class TouchProbeActivity extends Activity {
     private final StringBuilder log = new StringBuilder();
     private TextView status, target;
     private int downs, ups;
-    private long previousEventDown, previousCallbackDown;
+    private long previousEventDown, previousCallbackDown, previousCallbackNs;
     private long gapEventSum, gapCallbackSum, gapEventMin = Long.MAX_VALUE, gapEventMax;
     private long gapCallbackMin = Long.MAX_VALUE, gapCallbackMax;
+    private long gapCallbackNsSum, gapCallbackNsMin = Long.MAX_VALUE, gapCallbackNsMax, gapCallbackErrorNsMax;
     private long latencySum, latencyMin = Long.MAX_VALUE, latencyMax;
     private long holdSum, holdMin = Long.MAX_VALUE, holdMax, activeDownCallback;
 
@@ -80,6 +81,7 @@ public class TouchProbeActivity extends Activity {
     }
 
     private void record(MotionEvent event) {
+        long callbackNs = System.nanoTime();
         long callbackMs = SystemClock.uptimeMillis();
         long eventMs = event.getEventTime();
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -90,6 +92,7 @@ public class TouchProbeActivity extends Activity {
             latencyMax = Math.max(latencyMax, latency);
             long eventGap = previousEventDown == 0 ? 0 : eventMs - previousEventDown;
             long callbackGap = previousCallbackDown == 0 ? 0 : callbackMs - previousCallbackDown;
+            long callbackGapNs = previousCallbackNs == 0 ? 0 : callbackNs - previousCallbackNs;
             if (previousEventDown != 0) {
                 gapEventSum += eventGap;
                 gapEventMin = Math.min(gapEventMin, eventGap);
@@ -97,16 +100,22 @@ public class TouchProbeActivity extends Activity {
                 gapCallbackSum += callbackGap;
                 gapCallbackMin = Math.min(gapCallbackMin, callbackGap);
                 gapCallbackMax = Math.max(gapCallbackMax, callbackGap);
+                gapCallbackNsSum += callbackGapNs;
+                gapCallbackNsMin = Math.min(gapCallbackNsMin, callbackGapNs);
+                gapCallbackNsMax = Math.max(gapCallbackNsMax, callbackGapNs);
+                gapCallbackErrorNsMax = Math.max(gapCallbackErrorNsMax, Math.abs(callbackGapNs - 200000000L));
             }
             previousEventDown = eventMs;
             previousCallbackDown = callbackMs;
+            previousCallbackNs = callbackNs;
             activeDownCallback = callbackMs;
             log.append("DOWN ").append(downs)
                 .append(" EVENT_MS=").append(eventMs)
                 .append(" CALLBACK_MS=").append(callbackMs)
                 .append(" DISPATCH_DELAY_MS=").append(latency)
                 .append(" EVENT_GAP_MS=").append(eventGap)
-                .append(" CALLBACK_GAP_MS=").append(callbackGap).append('\n');
+                .append(" CALLBACK_GAP_MS=").append(callbackGap)
+                .append(" CALLBACK_GAP_NS=").append(callbackGapNs).append('\n');
         } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
             ups++;
             long hold = activeDownCallback == 0 ? 0 : callbackMs - activeDownCallback;
@@ -130,6 +139,10 @@ public class TouchProbeActivity extends Activity {
             + " MIN=" + val(gapEventMin) + " MAX=" + gapEventMax
             + "\nCALLBACK_GAP_AVG_MS=" + avg(gapCallbackSum, downs - 1)
             + " MIN=" + val(gapCallbackMin) + " MAX=" + gapCallbackMax
+            + "\nCALLBACK_GAP_AVG_US=" + (downs > 1 ? gapCallbackNsSum / (downs - 1) / 1000 : 0)
+            + " MIN=" + (gapCallbackNsMin == Long.MAX_VALUE ? 0 : gapCallbackNsMin / 1000)
+            + " MAX=" + gapCallbackNsMax / 1000
+            + " MAX_ERROR_FROM_200MS_US=" + gapCallbackErrorNsMax / 1000
             + "\nDISPATCH_DELAY_AVG_MS=" + avg(latencySum, downs)
             + " MIN=" + val(latencyMin) + " MAX=" + latencyMax
             + "\nAPP_HOLD_AVG_MS=" + avg(holdSum, ups)
@@ -157,8 +170,9 @@ public class TouchProbeActivity extends Activity {
     private void resetResults() {
         log.setLength(0);
         downs = ups = 0;
-        previousEventDown = previousCallbackDown = 0;
-        gapEventSum = gapCallbackSum = latencySum = holdSum = 0;
+        previousEventDown = previousCallbackDown = previousCallbackNs = 0;
+        gapEventSum = gapCallbackSum = latencySum = holdSum = gapCallbackNsSum = gapCallbackErrorNsMax = 0;
+        gapCallbackNsMin = Long.MAX_VALUE;
         gapEventMin = gapCallbackMin = latencyMin = holdMin = Long.MAX_VALUE;
         gapEventMax = gapCallbackMax = latencyMax = holdMax = activeDownCallback = 0;
         status.setText("نتایج پاک شد. آماده دریافت لمس هستیم.");
