@@ -265,6 +265,7 @@ static void destroy_device(void) {
 static void help(void) {
     puts("ورودی: X Y [COUNT] [INTERVAL]\n"
          "با --interval-us فاصله برحسب میکروثانیه است؛ در غیر این صورت میلی‌ثانیه.\n"
+         "--hold-us مدت DOWN تا UP را برحسب میکروثانیه تنظیم می‌کند (پیش‌فرض صفر).\n"
          "گزینه --start-at-ns زمان شروع مطلق CLOCK_MONOTONIC است.");
 }
 
