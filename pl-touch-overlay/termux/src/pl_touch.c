@@ -278,8 +278,10 @@ int main(int argc, char **argv) {
     if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 100) {
         fputs("ابعاد یا زمان لمس نامعتبر است\n", stderr); return 2;
     }
-    (void)prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
-    (void)mlockall(MCL_CURRENT | MCL_FUTURE);
+    int slack_result = prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
+    int slack_error = slack_result == 0 ? 0 : errno;
+    int lock_result = mlockall(MCL_CURRENT | MCL_FUTURE);
+    int lock_error = lock_result == 0 ? 0 : errno;
     struct sched_param scheduling = { .sched_priority = 1 };
     int rt_result = sched_setscheduler(0, SCHED_FIFO, &scheduling);
     int rt_error = rt_result == 0 ? 0 : errno;
@@ -289,6 +291,10 @@ int main(int argc, char **argv) {
     int evdev_ok = start_evdev_monitor() == 0;
     puts("READY");
     puts(evdev_ok ? "EVDEV_MONITOR=READY" : "EVDEV_MONITOR=UNAVAILABLE");
+    if (slack_result == 0) puts("TIMER_SLACK=OK ns=1");
+    else printf("TIMER_SLACK=FAIL errno=%d (%s)\\n", slack_error, strerror(slack_error));
+    if (lock_result == 0) puts("MLOCKALL=OK");
+    else printf("MLOCKALL=FAIL errno=%d (%s)\\n", lock_error, strerror(lock_error));
     if (rt_result == 0) puts("SCHED_FIFO=OK priority=1");
     else printf("SCHED_FIFO=FAIL errno=%d (%s)\\n", rt_error, strerror(rt_error));
     fflush(stdout);
@@ -322,6 +328,7 @@ int main(int argc, char **argv) {
         int64_t previous_start_ns = 0, previous_down_ns = 0;
         int64_t down_gap_min = INT64_MAX, down_gap_max = 0, down_gap_total = 0;
         int64_t down_up_total = 0;
+        int64_t down_up_min = INT64_MAX, down_up_max = 0;
         for (int k = 0; k < count && running; k++) {
             int64_t deadline = first + (int64_t)k * step_ns;
             if (wait_until_ns(deadline)) {
@@ -350,7 +357,10 @@ int main(int argc, char **argv) {
                 ok = 0;
                 break;
             }
-            down_up_total += up_written_ns - down_written_ns;
+            int64_t down_up_ns = up_written_ns - down_written_ns;
+            down_up_total += down_up_ns;
+            if (down_up_ns < down_up_min) down_up_min = down_up_ns;
+            if (down_up_ns > down_up_max) down_up_max = down_up_ns;
             if (k > 0) {
                 int64_t down_gap = down_written_ns - previous_down_ns;
                 if (down_gap < down_gap_min) down_gap_min = down_gap;
@@ -370,6 +380,9 @@ int main(int argc, char **argv) {
                    (long long)(count > 1 ? down_gap_min / 1000LL : 0),
                    (long long)(down_gap_max / 1000LL),
                    (long long)(count ? down_up_total / count / 1000LL : 0));
+            printf("WRITE_PAIR_MIN_US=%lld WRITE_PAIR_MAX_US=%lld\\n",
+                   (long long)(down_up_min == INT64_MAX ? 0 : down_up_min / 1000LL),
+                   (long long)(down_up_max / 1000LL));
             fflush(stdout);
         }
         if (!ok) { destroy_device(); return 1; }
