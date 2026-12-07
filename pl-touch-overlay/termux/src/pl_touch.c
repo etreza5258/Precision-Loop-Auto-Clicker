@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -21,6 +22,8 @@ static int64_t start_at_ns = 0;
 static volatile sig_atomic_t running = 1;
 static int64_t total_late_ns = 0, max_late_ns = 0;
 static int timing_samples = 0;
+static int64_t min_gap_ns = INT64_MAX, max_gap_ns = 0, total_gap_ns = 0;
+static int gap_samples = 0;
 
 static void stop_now(int sig) { (void)sig; running = 0; }
 
@@ -32,7 +35,7 @@ static int64_t monotonic_ns(void) {
 
 static int wait_until_ns(int64_t deadline) {
     if (deadline <= 0) return 0;
-    const int64_t spin_ns = 5000000LL;
+    const int64_t spin_ns = 1000000LL;
     int64_t sleep_deadline = deadline - spin_ns;
     if (sleep_deadline > monotonic_ns()) {
         struct timespec t = {
@@ -48,32 +51,42 @@ static int wait_until_ns(int64_t deadline) {
     return running ? 0 : -1;
 }
 
-static int emit(int type, int code, int value) {
-    struct input_event ev;
-    memset(&ev, 0, sizeof(ev));
-    gettimeofday(&ev.time, NULL);
-    ev.type = type; ev.code = code; ev.value = value;
-    ssize_t n = write(ufd, &ev, sizeof(ev));
-    return n == (ssize_t)sizeof(ev) ? 0 : -1;
+static int write_events(const struct input_event *events, size_t count) {
+    const char *p = (const char *)events;
+    size_t left = count * sizeof(*events);
+    while (left && running) {
+        ssize_t n = write(ufd, p, left);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return -1;
+        p += n;
+        left -= (size_t)n;
+    }
+    return left == 0 ? 0 : -1;
 }
-
-static int sync_event(void) { return emit(EV_SYN, SYN_REPORT, 0); }
 
 static int tap(int x, int y) {
     if (x < 0 || y < 0 || x > max_x || y > max_y) {
-        fprintf(stderr, "مختصات خارج از محدوده است (x: 0-%d, y: 0-%d)\n", max_x, max_y);
+        fprintf(stderr, "مختصات خارج از محدوده است (x: 0-%d, y: 0-%d)\\n", max_x, max_y);
         return -1;
     }
-    if (emit(EV_ABS, ABS_X, x) || emit(EV_ABS, ABS_Y, y) ||
-        emit(EV_KEY, BTN_TOOL_FINGER, 1) || emit(EV_KEY, BTN_TOUCH, 1) ||
-        sync_event()) return -1;
+    struct input_event down[5] = {
+        {.type=EV_ABS, .code=ABS_X, .value=x},
+        {.type=EV_ABS, .code=ABS_Y, .value=y},
+        {.type=EV_KEY, .code=BTN_TOOL_FINGER, .value=1},
+        {.type=EV_KEY, .code=BTN_TOUCH, .value=1},
+        {.type=EV_SYN, .code=SYN_REPORT, .value=0}
+    };
+    struct input_event up[3] = {
+        {.type=EV_KEY, .code=BTN_TOUCH, .value=0},
+        {.type=EV_KEY, .code=BTN_TOOL_FINGER, .value=0},
+        {.type=EV_SYN, .code=SYN_REPORT, .value=0}
+    };
+    if (write_events(down, 5)) return -1;
     if (hold_us > 0) {
         int64_t release_at = monotonic_ns() + (int64_t)hold_us * 1000LL;
         while (running && monotonic_ns() < release_at) {}
     }
-    if (emit(EV_KEY, BTN_TOUCH, 0) || emit(EV_KEY, BTN_TOOL_FINGER, 0) ||
-        sync_event()) return -1;
-    return 0;
+    return write_events(up, 3);
 }
 
 static int create_device(void) {
@@ -138,6 +151,7 @@ int main(int argc, char **argv) {
         fputs("ابعاد یا زمان لمس نامعتبر است\n", stderr); return 2;
     }
     (void)prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
+    (void)mlockall(MCL_CURRENT | MCL_FUTURE);
     struct sched_param scheduling = { .sched_priority = 1 };
     int rt_result = sched_setscheduler(0, SCHED_FIFO, &scheduling);
     int rt_error = rt_result == 0 ? 0 : errno;
@@ -182,11 +196,19 @@ int main(int argc, char **argv) {
                 ok = 0;
                 break;
             }
-            int64_t late = monotonic_ns() - deadline;
+            int64_t actual_start = monotonic_ns();
+            int64_t late = actual_start - deadline;
             if (late > 0) {
                 total_late_ns += late;
                 if (late > max_late_ns) max_late_ns = late;
                 timing_samples++;
+            }
+            if (k > 0) {
+                int64_t gap = actual_start - (first + (int64_t)(k - 1) * step_ns);
+                if (gap < min_gap_ns) min_gap_ns = gap;
+                if (gap > max_gap_ns) max_gap_ns = gap;
+                total_gap_ns += gap;
+                gap_samples++;
             }
             if (tap(x, y)) {
                 perror("ارسال رویداد لمس");
@@ -196,8 +218,11 @@ int main(int argc, char **argv) {
         }
         if (ok) {
             int64_t avg_us = timing_samples ? total_late_ns / timing_samples / 1000LL : 0;
-            printf("DONE %d %d %d SEND_LATE_AVG_US=%lld SEND_LATE_MAX_US=%lld\n",
-                   x, y, count, (long long)avg_us, (long long)(max_late_ns / 1000LL));
+            printf("DONE %d %d %d SEND_LATE_AVG_US=%lld SEND_LATE_MAX_US=%lld GAP_AVG_US=%lld GAP_MIN_US=%lld GAP_MAX_US=%lld\n",
+                   x, y, count, (long long)avg_us, (long long)(max_late_ns / 1000LL),
+                   (long long)(gap_samples ? total_gap_ns / gap_samples / 1000LL : 0),
+                   (long long)(gap_samples ? min_gap_ns / 1000LL : 0),
+                   (long long)(max_gap_ns / 1000LL));
             fflush(stdout);
         }
         if (!ok) { destroy_device(); return 1; }
