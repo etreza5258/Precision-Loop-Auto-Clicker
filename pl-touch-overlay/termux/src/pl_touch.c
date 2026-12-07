@@ -138,12 +138,15 @@ int main(int argc, char **argv) {
         fputs("ابعاد یا زمان لمس نامعتبر است\n", stderr); return 2;
     }
     (void)prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
-    struct sched_param scheduling = { .sched_priority = 1 };
-    (void)sched_setscheduler(0, SCHED_FIFO, &scheduling);
+    struct sched_param scheduling = { .sched_priority = 50 };
+    int rt_result = sched_setscheduler(0, SCHED_FIFO, &scheduling);
+    int rt_error = rt_result == 0 ? 0 : errno;
     signal(SIGINT, stop_now);
     signal(SIGTERM, stop_now);
     if (create_device()) { destroy_device(); return 1; }
     puts("READY");
+    if (rt_result == 0) puts("SCHED_FIFO=OK priority=50");
+    else printf("SCHED_FIFO=FAIL errno=%d (%s)\\n", rt_error, strerror(rt_error));
     fflush(stdout);
 
     char line[256];
