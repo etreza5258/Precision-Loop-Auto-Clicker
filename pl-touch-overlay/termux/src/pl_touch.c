@@ -199,21 +199,24 @@ static int tap(int x, int y, int64_t *down_written_ns, int64_t *up_written_ns) {
         return -1;
     }
 
-    /* Keep each zero-hold tap as one ordered kernel submission:
-       DOWN + SYN_REPORT + UP + SYN_REPORT. */
-    struct input_event events[8] = {
+    struct input_event down_events[5] = {
         {.type=EV_ABS, .code=ABS_X, .value=x},
         {.type=EV_ABS, .code=ABS_Y, .value=y},
         {.type=EV_KEY, .code=BTN_TOOL_FINGER, .value=1},
         {.type=EV_KEY, .code=BTN_TOUCH, .value=1},
-        {.type=EV_SYN, .code=SYN_REPORT, .value=0},
+        {.type=EV_SYN, .code=SYN_REPORT, .value=0}
+    };
+    struct input_event up_events[3] = {
         {.type=EV_KEY, .code=BTN_TOUCH, .value=0},
         {.type=EV_KEY, .code=BTN_TOOL_FINGER, .value=0},
         {.type=EV_SYN, .code=SYN_REPORT, .value=0}
     };
 
     if (down_written_ns) *down_written_ns = monotonic_ns();
-    int result = write_events(events, 8);
+    if (write_events(down_events, 5)) return -1;
+    if (hold_us > 0 && wait_until_ns(monotonic_ns() + (int64_t)hold_us * 1000LL))
+        return -1;
+    int result = write_events(up_events, 3);
     if (!result && up_written_ns) *up_written_ns = monotonic_ns();
     return result;
 }
@@ -275,8 +278,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--interval-us")) interval_is_us = 1;
         else { fprintf(stderr, "گزینه نامعتبر: %s\n", argv[i]); return 2; }
     }
-    hold_us = 0;
-    if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 100) {
+    if (max_x < 1 || max_y < 1 || hold_us < 0 || hold_us > 100000) {
         fputs("ابعاد یا زمان لمس نامعتبر است\n", stderr); return 2;
     }
     int slack_result = prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
