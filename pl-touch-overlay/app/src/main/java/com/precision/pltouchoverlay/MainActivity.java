@@ -129,6 +129,7 @@ public class MainActivity extends Activity {
             "2".equals(prefs.getString("interval", null))) {
             countInput.setText("20");
             intervalInput.setText("200");
+            prefs.edit().putString("count", "20").putString("interval", "200").apply();
         }
         prefs.edit().putBoolean("defaults_migrated_200ms", true).apply();
         restoring = false;
