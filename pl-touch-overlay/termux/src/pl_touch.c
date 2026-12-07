@@ -111,14 +111,7 @@ static int start_evdev_monitor(void) {
     evdev_monotonic_clock = ioctl(evdev_fd, EVIOCSCLOCKID, &clock_id) == 0;
 #endif
     evdev_running = 1;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    struct sched_param monitor_sched = { .sched_priority = 0 };
-    int attr_ok = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED) == 0 &&
-                  pthread_attr_setschedpolicy(&attr, SCHED_OTHER) == 0 &&
-                  pthread_attr_setschedparam(&attr, &monitor_sched) == 0;
-    int rc = pthread_create(&evdev_thread, attr_ok ? &attr : NULL, evdev_reader, NULL);
-    pthread_attr_destroy(&attr);
+    int rc = pthread_create(&evdev_thread, NULL, evdev_reader, NULL);
     if (rc != 0) {
         evdev_running = 0;
         close(evdev_fd);
