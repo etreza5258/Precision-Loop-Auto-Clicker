@@ -156,9 +156,7 @@ public class TouchProbeActivity extends Activity {
             activeDownEventMs = activeDownCallbackNs = 0;
         }
 
-        status.setText(summary());
-        target.setText("DOWN: " + downs + "   UP: " + ups + "   CANCEL: " + cancels
-            + "\n\n" + summary() + "\n\nمدت لمس از timestamp رویداد و زمان دریافت callback جداگانه محاسبه می‌شود.");
+        // Keep the input callback free of UI work; render only when the user saves.
     }
 
     private String summary() {
@@ -195,6 +193,7 @@ public class TouchProbeActivity extends Activity {
             }
             int result = p.waitFor();
             if (result != 0) throw new Exception("su exit " + result);
+            status.setText(summary());
             Toast.makeText(this, "ذخیره شد: Download/PL-Touch-InputProbe.txt", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "خطا در ذخیره: " + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -212,7 +211,6 @@ public class TouchProbeActivity extends Activity {
         gapEventMax = gapCallbackMax = latencyMax = eventHoldMax = callbackHoldNsMax = 0;
         activeDownEventMs = activeDownCallbackNs = 0;
         activeTouch = false;
-        status.setText("نتایج پاک شد. آماده اندازه‌گیری مدت لمس اندروید هستیم.");
-        target.setText("محدوده دریافت لمس\n\nدکمه شناور PL را اینجا قرار بده.");
+        status.setText("نتایج پاک شد. اندازه‌گیری آماده است؛ برای دیدن آمار، «ذخیره نتیجه» را بزن.");
     }
 }
