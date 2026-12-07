@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 static int ufd = -1;
-static int max_x = 539, max_y = 959, hold_us = 100, interval_is_us = 0;
+static int max_x = 539, max_y = 959, hold_us = 0, interval_is_us = 0;
 static int64_t start_at_ns = 0;
 static volatile sig_atomic_t running = 1;
 static int64_t total_late_ns = 0, max_late_ns = 0;
@@ -189,6 +189,7 @@ int main(int argc, char **argv) {
         int64_t step_ns = (int64_t)interval * (interval_is_us ? 1000LL : 1000000LL);
         int64_t first = command_deadline ? command_deadline : (start_at_ns ? start_at_ns : monotonic_ns());
         int ok = 1;
+        int64_t previous_start_ns = 0;
         for (int k = 0; k < count && running; k++) {
             int64_t deadline = first + (int64_t)k * step_ns;
             if (wait_until_ns(deadline)) {
@@ -204,12 +205,13 @@ int main(int argc, char **argv) {
                 timing_samples++;
             }
             if (k > 0) {
-                int64_t gap = actual_start - (first + (int64_t)(k - 1) * step_ns);
+                int64_t gap = actual_start - previous_start_ns;
                 if (gap < min_gap_ns) min_gap_ns = gap;
                 if (gap > max_gap_ns) max_gap_ns = gap;
                 total_gap_ns += gap;
                 gap_samples++;
             }
+            previous_start_ns = actual_start;
             if (tap(x, y)) {
                 perror("ارسال رویداد لمس");
                 ok = 0;
