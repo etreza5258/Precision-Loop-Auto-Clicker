@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private final Runnable clockTask = new Runnable() {
         @Override public void run() {
             if (liveClock != null) liveClock.setText(clockFormat.format(new Date(System.currentTimeMillis())));
-            clockHandler.postDelayed(this, 16);
+            clockHandler.postDelayed(this, 50);
         }
     };
     private SharedPreferences prefs;
