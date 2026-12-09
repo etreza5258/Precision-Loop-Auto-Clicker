@@ -41,7 +41,7 @@ public class OverlayService extends Service {
     private final Runnable clockTask = new Runnable() {
         @Override public void run() {
             if (clockView != null) clockView.setText(clockFormat.format(new Date(System.currentTimeMillis())));
-            ui.postDelayed(this, 16);
+            ui.postDelayed(this, 50);
         }
     };
     private Runnable countdownTask;
@@ -173,15 +173,17 @@ public class OverlayService extends Service {
                     sendScheduledCommand();
                 } else if (left > 0) {
                     long tenths = (left + 99) / 100;
-                    button.setText(String.format(java.util.Locale.US, "%02d:%02d.%d\\nجابجایی آزاد",
-                        (tenths / 10) / 60, (tenths / 10) % 60, tenths % 10));
-                    ui.postDelayed(this, left > 5000 ? 100 : left > 1000 ? 20 : 5);
+                    String countdown = String.format(java.util.Locale.US, "%02d:%02d.%d\\\\nجابجایی آزاد",
+                        (tenths / 10) / 60, (tenths / 10) % 60, tenths % 10);
+                    if (!countdown.contentEquals(button.getText())) button.setText(countdown);
+                    ui.postDelayed(this, 100);
                 } else if (nativeReady) {
                     button.setText("در حال\\nارسال لمس");
                     sendScheduledCommand();
                 } else {
-                    button.setText("آماده‌سازی روت...");
-                    ui.postDelayed(this, 20);
+                    if (!"آماده‌سازی روت...".contentEquals(button.getText()))
+                        button.setText("آماده‌سازی روت...");
+                    ui.postDelayed(this, 100);
                 }
             }
         };
